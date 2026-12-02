@@ -41,6 +41,9 @@ globalThis.LT = globalThis.LT || {};
       if (this.mounted && this.player === player) return;
       this.unmount();
       this.player = player;
+      if (globalThis.getComputedStyle?.(player)?.position === 'static' && player.style) {
+        player.style.position = 'relative';
+      }
 
       this.root = document.createElement('div');
       this.root.className = 'lt-caption-layer';
@@ -259,9 +262,13 @@ globalThis.LT = globalThis.LT || {};
       this.resizeObserver = new ResizeObserver(() => this.#scaleFont());
       this.resizeObserver.observe(this.player);
 
-      // 播放器隐藏控制条时会带上 ytp-autohide；没有这个类就是控制条露出来了，字幕上移让位
+      // 播放器隐藏控制条时会带上 ytp-autohide；手机版 m.youtube.com 没有桌面底栏时不常驻上移
       const sync = () => {
-        const hidden = this.player.classList.contains('ytp-autohide');
+        const mobileNoDesktopBar =
+          typeof location !== 'undefined' &&
+          location.hostname === 'm.youtube.com' &&
+          !this.player.querySelector?.('.ytp-chrome-bottom');
+        const hidden = mobileNoDesktopBar ? true : this.player.classList.contains('ytp-autohide');
         this.root.classList.toggle('lt-controls-visible', !hidden);
       };
       this.classObserver = new MutationObserver(sync);

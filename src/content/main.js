@@ -123,6 +123,9 @@ globalThis.LT = globalThis.LT || {};
       tempContext,
       liveReviewRevision,
       previewBusy,
+      latestCaption: String(
+        caption.current || (caption.lines?.length ? caption.lines[caption.lines.length - 1] : '') || ''
+      ).slice(0, 120),
       video: videoStartPending ? { ...videoSubs.status(), phase: 'reading' } : videoSubs.status(),
     };
   }
@@ -413,6 +416,7 @@ globalThis.LT = globalThis.LT || {};
         caption.pushCommitted(committed);
         caption.setCurrent(current);
         caption.render();
+        if (committed.length) pushStatus();
       },
       onPatchLast: (suffix) => {
         if (!isCurrent()) return;
@@ -730,6 +734,12 @@ globalThis.LT = globalThis.LT || {};
           (err) => sendResponse({ ok: false, error: err && err.message })
         );
         return true;
+      case LT.MSG.DIAGNOSE:
+        diagnosePage(!!(msg.payload && msg.payload.probeCaptions), !!(msg.payload && msg.payload.sampleCaption)).then(
+          sendResponse,
+          (err) => sendResponse({ error: String((err && err.message) || err) })
+        );
+        return true;
       default:
         break;
     }
@@ -790,6 +800,10 @@ globalThis.LT = globalThis.LT || {};
     handleVideoChanged();
   });
 
+  globalThis.document?.addEventListener?.('fullscreenchange', () => {
+    ensureMounted();
+  });
+
   setInterval(() => {
     ensureMounted();
     applyGate();
@@ -845,6 +859,69 @@ globalThis.LT = globalThis.LT || {};
     return out;
   }
 
+  async function diagnosePage(withCaptions = false, withSample = false) {
+    const doc = globalThis.document;
+    const mp = doc?.getElementById?.('movie_player') || null;
+    const chosen = LT.YouTube.player();
+    if (withSample && chosen) {
+      ensureMounted();
+      caption.setVisible(true);
+      caption.pushCommitted(['流译测试字幕：验证竖屏与全屏底部对齐']);
+      caption.setSource('Test subtitle: verifying player bottom alignment');
+      caption.setStatus('流译：测试字幕已挂载', 'ok', true);
+      caption.render();
+    }
+    const fs = doc?.fullscreenElement || null;
+    const video = LT.YouTube.video();
+    const describeNode = (el) =>
+      el
+        ? {
+            tag: el.tagName || '',
+            id: el.id || '',
+            className: typeof el.className === 'string' ? el.className.slice(0, 120) : '',
+            rect: typeof el.getBoundingClientRect === 'function' ? (() => {
+              const r = el.getBoundingClientRect();
+              return { w: Math.round(r.width), h: Math.round(r.height) };
+            })() : null,
+          }
+        : null;
+    const info = {
+      href: location.href,
+      hostname: location.hostname,
+      isWatchPage: LT.YouTube.isWatchPage(),
+      videoId: LT.YouTube.videoIdFromUrl(),
+      hasMoviePlayer: !!mp,
+      moviePlayer: describeNode(mp),
+      chosenPlayer: describeNode(chosen),
+      fullscreenElement: describeNode(fs),
+      captionMounted: caption.mounted,
+      captionInsideFullscreen: !!(fs && caption.root && fs.contains?.(caption.root)),
+      video: video
+        ? {
+            paused: !!video.paused,
+            muted: !!video.muted,
+            volume: video.volume,
+            readyState: video.readyState,
+            currentSrcPrefix: String(video.currentSrc || video.src || '').slice(0, 80),
+          }
+        : null,
+      live: {
+        phase: session.phase,
+        conn: session.conn,
+        error: session.error,
+        audioMode: session.mode,
+        level: session.level,
+      },
+      meta: currentMeta
+        ? { videoId: currentMeta.videoId, title: currentMeta.title, isLive: currentMeta.isLive }
+        : await LT.YouTube.requestMeta(1500),
+    };
+    if (withCaptions) {
+      info.captionsProbe = await probeCaptions();
+    }
+    return info;
+  }
+
   // 方便在控制台手动调试：LT.debug.start() / LT.debug.stop() / LT.debug.videoSubs / LT.debug.probeCaptions()
-  LT.debug = { start, stop, session, status: statusSnapshot, videoSubs, startVideoSubs, probeCaptions, previewLiveContext };
+  LT.debug = { start, stop, session, status: statusSnapshot, videoSubs, startVideoSubs, probeCaptions, previewLiveContext, diagnosePage };
 })();

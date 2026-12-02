@@ -293,6 +293,7 @@ globalThis.LT = globalThis.LT || {};
     VS_SET_VISIBLE: 'lt:vs-set-visible', // payload: boolean
     LIVE_SET_VISIBLE: 'lt:live-set-visible', // payload: boolean
     VS_CLEAR: 'lt:vs-clear', // 删除当前视频的缓存
+    DIAGNOSE: 'lt:diagnose', // 真机原型诊断：检查播放器容器、全屏节点、音频旁路与字幕轨读取
   };
 
   // 页面桥（MAIN world）与内容脚本之间的 window.postMessage 协议

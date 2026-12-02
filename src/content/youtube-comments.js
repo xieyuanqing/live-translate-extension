@@ -4,8 +4,17 @@
   const T = LT.YouTubeText;
   const COMMENT_TIMEOUT_MS = 60000;
   const AUTO_DELAY_MS = 260;
-  const sources = () => [...document.querySelectorAll('#comments #content-text')]
-    .filter(node => !node.closest('.lt-yt-text'));
+  const commentBox = () => document.querySelector('#comments')
+    || document.querySelector('ytm-comment-section-renderer')
+    || document.querySelector('ytm-item-section-renderer[section-identifier="comment-item-section"]')
+    || document.querySelector('ytm-engagement-panel-section-list-renderer');
+  const sources = () => {
+    const desktop = [...document.querySelectorAll('#comments #content-text')];
+    const list = desktop.length
+      ? desktop
+      : [...document.querySelectorAll('ytm-comment-renderer .comment-text, ytm-comment-renderer .comment-content')];
+    return list.filter(node => !node.closest('.lt-yt-text'));
+  };
   let settings = LT.DEFAULTS;
   let settingsRevision = 0;
   let signature = '';
@@ -123,7 +132,7 @@
     actions.append(button, toggle, state);
     host.append(translated, actions);
     // YouTube 会限制 #expander 的高度，译文必须在它外面，否则长评论/回复会裁掉译文。
-    const anchor = source.closest('ytd-text-inline-expander, ytd-expander, #expander') || source;
+    const anchor = source.closest('ytd-text-inline-expander, ytd-expander, #expander, .comment-expandable-metadata') || source;
     anchor.after(host);
     entry = {
       source, host, button, toggle, state, result: translated, original,
@@ -142,7 +151,7 @@
   function scan() {
     scanTimer = null;
     if (!active()) return;
-    const box = document.querySelector('#comments');
+    const box = commentBox();
     if (!box) return;
     if (!toolbar?.host.isConnected) {
       const host = make('div');
@@ -184,7 +193,7 @@
   function autoTranslateVisible() {
     autoTimer = null;
     if (!autoEnabled() || autoPaused) return;
-    const box = document.querySelector('#comments');
+    const box = commentBox();
     if (!box) return;
     const selected = sources().filter(T.visible).map(mountEntry).filter(Boolean);
     if (selected.length) enqueue(selected, { manual: false });
@@ -231,8 +240,8 @@
   }
 
   function parentText(entry) {
-    const thread = entry.source.closest('ytd-comment-thread-renderer');
-    const first = thread?.querySelector('#content-text');
+    const thread = entry.source.closest('ytd-comment-thread-renderer, ytm-comment-thread-renderer');
+    const first = thread?.querySelector('#content-text') || thread?.querySelector('.comment-text') || thread?.querySelector('.comment-content');
     return first && first !== entry.source ? currentText(first).slice(0, 3000) : '';
   }
 

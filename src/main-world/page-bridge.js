@@ -24,24 +24,41 @@
   const FETCH_TIMEOUT_MS = 3500; // 单次补取的上限
   const SELECT_AFTER_MS = 3000; // 开 CC 后这么久还没动静，再用 setOption 指定轨道
   const noop = () => {};
-  const player = () => document.getElementById('movie_player');
+  const player = () => document.getElementById('movie_player') || document.querySelector?.('.html5-video-player') || null;
 
   // ---------- 元数据 ----------
 
+  function urlVideoId() {
+    try {
+      const u = new URL(location.href);
+      if (u.pathname.startsWith('/live/')) return u.pathname.split('/')[2] || '';
+      return u.searchParams.get('v') || '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   function playerResponse() {
-    let response = null;
+    const wantId = urlVideoId();
+    const candidates = [];
     try {
       const p = player();
       if (p && typeof p.getPlayerResponse === 'function') {
-        response = p.getPlayerResponse();
+        candidates.push(p.getPlayerResponse());
       }
     } catch (_) {
       /* 播放器还没初始化 */
     }
-    if (!response || !response.videoDetails) {
-      response = window.ytInitialPlayerResponse || null;
+    const rawCfg = window.ytplayer?.config?.args?.raw_player_response;
+    if (rawCfg) candidates.push(rawCfg);
+    if (window.ytInitialPlayerResponse) candidates.push(window.ytInitialPlayerResponse);
+
+    const valid = candidates.filter((r) => r && r.videoDetails);
+    if (wantId) {
+      const exact = valid.find((r) => r.videoDetails.videoId === wantId);
+      if (exact) return exact;
     }
-    return response && response.videoDetails ? response : null;
+    return valid[0] || null;
   }
 
   function read() {
@@ -644,6 +661,9 @@
 
   // SPA 切视频后主动推一次，内容脚本不用轮询
   document.addEventListener('yt-navigate-finish', () => {
+    setTimeout(() => post(0, read()), 300);
+  });
+  document.addEventListener('state-navigateend', () => {
     setTimeout(() => post(0, read()), 300);
   });
 })();

@@ -47,6 +47,21 @@ globalThis.LT = globalThis.LT || {};
   }
 
   function download(name, text) {
+    if (globalThis.navigator?.userAgent?.includes?.('Android') && globalThis.chrome?.runtime?.sendMessage) {
+      globalThis.chrome.runtime.sendMessage({
+        type: 'lt:native-save-file',
+        filename: name,
+        mimeType: 'application/json',
+        content: text,
+      }).then((res) => {
+        if (!res?.ok) triggerAnchorDownload(name, text);
+      }).catch(() => triggerAnchorDownload(name, text));
+      return;
+    }
+    triggerAnchorDownload(name, text);
+  }
+
+  function triggerAnchorDownload(name, text) {
     const blob = new Blob([text], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

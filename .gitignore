@@ -22,3 +22,10 @@ vps-asr-server/tmp/
 
 # 代理临时附件目录
 .codex-remote-attachments/
+
+# Android 原型工程构建产物与本机配置
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.kotlin/

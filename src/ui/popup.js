@@ -583,8 +583,13 @@
     fillSelect($('sourceLang'), LT.SOURCE_LANGS, settings.sourceLang);
     fillSelect($('targetLang'), LT.TARGET_LANGS, settings.targetLang);
 
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (tab && tab.id && /^https:\/\/www\.youtube\.com\//.test(tab.url || '')) {
+    const ytRe = /^https:\/\/(?:www|m)\.youtube\.com\//;
+    let [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab || !ytRe.test(tab.url || '')) {
+      const ytTabs = await chrome.tabs.query({ url: ['https://www.youtube.com/*', 'https://m.youtube.com/*'] });
+      tab = ytTabs[0];
+    }
+    if (tab && tab.id && ytRe.test(tab.url || '')) {
       tabId = tab.id;
     }
     await refresh();

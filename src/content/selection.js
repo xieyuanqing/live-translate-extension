@@ -149,7 +149,8 @@
     close();
     const host = node('div'); host.id = 'liuyi-selection-panel';
     const shadow = host.attachShadow({ mode: 'open' });
-    const sheet = new CSSStyleSheet(); sheet.replaceSync(css); shadow.adoptedStyleSheets = [sheet];
+    try { const sheet = new CSSStyleSheet(); sheet.replaceSync(css); shadow.adoptedStyleSheets = [sheet]; }
+    catch (_) { shadow.append(node('style', css)); }
     const panel = node('section'); panel.className = 'panel'; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', '流译划词');
     const header = node('header'); header.title = '按住标题栏拖动窗口';
     const title = node('strong', '流译');

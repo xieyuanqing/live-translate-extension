@@ -79,7 +79,7 @@
 
   async function notifyTabs() {
     try {
-      const tabs = await chrome.tabs.query({ url: 'https://www.youtube.com/*' });
+      const tabs = await chrome.tabs.query({ url: ['https://www.youtube.com/*', 'https://m.youtube.com/*'] });
       for (const tab of tabs) {
         if (tab.id != null) {
           chrome.tabs
@@ -280,7 +280,12 @@
       el.replaceChildren();
       if (purpose.id === 'chat') {
         const local = document.createElement('option');
-        local.value = 'local'; local.textContent = 'Chrome 本地翻译（免费·低延迟）';
+        const noMobileLocal = globalThis.navigator?.userAgent?.includes?.('Android') && !globalThis.Translator?.create;
+        local.value = 'local';
+        local.textContent = noMobileLocal
+          ? 'Chrome 本地翻译（手机内核不支持，请选云端接口）'
+          : 'Chrome 本地翻译（免费·低延迟）';
+        if (noMobileLocal && settings.chatProviderId !== 'local') local.disabled = true;
         el.appendChild(local);
       }
       for (const provider of settings.providers) {

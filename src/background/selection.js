@@ -1,7 +1,7 @@
 /** 右键入口及划词任务。内容端心跳维持 SW；断开/导航/新朗读统一取消旧任务。 */
 (() => {
   const LT = globalThis.LT;
-  if (!chrome.contextMenus || !chrome.scripting) return;
+  if (!chrome.scripting) return;
   const S = LT.Selection;
   const PLAYER = 'src/tts/offscreen.html';
   const SELECTION_TIMEOUT_MS = 45000;
@@ -10,8 +10,49 @@
   let playerQueue = Promise.resolve();
   let serial = Date.now();
   let speech = null;
+  let inlineCurrent = null;
+  let inlineLatest = 0;
   const cache = new Map();
   function send(port, msg) { try { port.postMessage(msg); } catch (_) { /* 页面已关闭 */ } }
+  function clearInline() {
+    if (!inlineCurrent) return;
+    const { audio, url } = inlineCurrent;
+    inlineCurrent = null;
+    audio.onended = audio.onerror = null;
+    audio.pause(); audio.removeAttribute('src'); audio.load(); URL.revokeObjectURL(url);
+  }
+  function reportInline(id, phase, error = '') {
+    if (speech?.id !== id) return;
+    send(speech.port, { type: 'speech', requestId: speech.requestId, phase, error });
+    if (['ended', 'error'].includes(phase)) speech = null;
+  }
+  async function inlinePlayer(message, create = false) {
+    if (create && speech?.id !== message.id) return { ok: false, stale: true };
+    if (!Number.isSafeInteger(message.id) || message.id < inlineLatest) return { ok: false, stale: true };
+    if (message.command === 'stop') { inlineLatest = message.id; clearInline(); return { ok: true }; }
+    if (message.command === 'rate') {
+      if (inlineCurrent?.id === message.id) inlineCurrent.audio.playbackRate = Math.min(1.25, Math.max(0.75, Number(message.rate) || 1));
+      return { ok: true };
+    }
+    if (message.command !== 'play' || message.id === inlineLatest) return { ok: false };
+    inlineLatest = message.id; clearInline();
+    try {
+      const bytes = LT.TTSAudio.decode(message.data);
+      const url = URL.createObjectURL(new Blob([bytes], { type: message.mime }));
+      const audio = new Audio(url);
+      inlineCurrent = { id: message.id, audio, url };
+      audio.preservesPitch = true;
+      audio.playbackRate = Math.min(1.25, Math.max(0.75, Number(message.rate) || 1));
+      audio.onended = () => { if (inlineCurrent?.id === message.id) { clearInline(); reportInline(message.id, 'ended'); } };
+      audio.onerror = () => { if (inlineCurrent?.id === message.id) { clearInline(); reportInline(message.id, 'error', '音频无法播放，请重试'); } };
+      await audio.play();
+      if (inlineCurrent?.id === message.id) { reportInline(message.id, 'playing'); return { ok: true }; }
+      return { ok: false, stale: true };
+    } catch (_) {
+      if (inlineCurrent?.id === message.id) { clearInline(); reportInline(message.id, 'error', '浏览器未能开始播放，请再次点击朗读'); }
+      return { ok: false };
+    }
+  }
   async function hasPlayer() {
     const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [chrome.runtime.getURL(PLAYER)] });
     return contexts.length > 0;
@@ -23,6 +64,7 @@
   }
   function player(message, create = false) {
     const task = playerQueue.catch(() => {}).then(async () => {
+      if (!chrome.offscreen && typeof Audio === 'function') return inlinePlayer(message, create);
       if (create && speech?.id !== message.id) return { ok: false, stale: true };
       if (create) await ensurePlayer();
       else if (!await hasPlayer()) return;
@@ -156,35 +198,37 @@
       port.translation?.abort(); stopSpeech(port, false); send(port, { type: 'close' });
     }
   });
-  function menus() {
-    chrome.contextMenus.removeAll(() => {
-      chrome.contextMenus.create({ id: 'lt-selection-translate', title: '流译：翻译与朗读', contexts: ['selection'] });
-    });
-  }
-  chrome.runtime.onInstalled.addListener(menus);
-  chrome.runtime.onStartup.addListener(menus);
-  chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-    if (!['lt-selection-translate', 'lt-selection-speak'].includes(info.menuItemId) || tab?.id == null) return;
-    try {
-      await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [info.frameId || 0] }, files: [
-        'src/common/constants.js', 'src/common/settings.js', 'src/common/selection.js', 'src/content/selection.js',
-      ] });
-      const target = { frameId: info.frameId || 0 };
-      await chrome.tabs.sendMessage(tab.id, { type: 'lt-selection-open', text: info.selectionText || '' }, target);
-    } catch (_) {
+  if (chrome.contextMenus) {
+    function menus() {
+      chrome.contextMenus.removeAll(() => {
+        chrome.contextMenus.create({ id: 'lt-selection-translate', title: '流译：翻译与朗读', contexts: ['selection'] });
+      });
+    }
+    chrome.runtime.onInstalled.addListener(menus);
+    chrome.runtime.onStartup.addListener(menus);
+    chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+      if (!['lt-selection-translate', 'lt-selection-speak'].includes(info.menuItemId) || tab?.id == null) return;
       try {
-        // 当前帧受限时仍留在同一网页，靠近对应 iframe；不打开额外页面或窗口。
-        if (!info.frameId) throw new Error('当前网页不允许注入');
-        await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, files: [
+        await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [info.frameId || 0] }, files: [
           'src/common/constants.js', 'src/common/settings.js', 'src/common/selection.js', 'src/content/selection.js',
         ] });
-        await chrome.tabs.sendMessage(tab.id, { type: 'lt-selection-open', text: info.selectionText || '', frameUrl: info.frameUrl }, { frameId: 0 });
+        const target = { frameId: info.frameId || 0 };
+        await chrome.tabs.sendMessage(tab.id, { type: 'lt-selection-open', text: info.selectionText || '' }, target);
       } catch (_) {
-        chrome.action.setBadgeText({ tabId: tab.id, text: '!' }).catch(() => {});
-        chrome.action.setBadgeBackgroundColor({ tabId: tab.id, color: '#b94a3c' }).catch(() => {});
-        chrome.action.setTitle({ tabId: tab.id, title: '此页面不允许显示划词浮窗，请在普通网页选中文字。' }).catch(() => {});
+        try {
+          // 当前帧受限时仍留在同一网页，靠近对应 iframe；不打开额外页面或窗口。
+          if (!info.frameId) throw new Error('当前网页不允许注入');
+          await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, files: [
+            'src/common/constants.js', 'src/common/settings.js', 'src/common/selection.js', 'src/content/selection.js',
+          ] });
+          await chrome.tabs.sendMessage(tab.id, { type: 'lt-selection-open', text: info.selectionText || '', frameUrl: info.frameUrl }, { frameId: 0 });
+        } catch (_) {
+          chrome.action?.setBadgeText?.({ tabId: tab.id, text: '!' })?.catch?.(() => {});
+          chrome.action?.setBadgeBackgroundColor?.({ tabId: tab.id, color: '#b94a3c' })?.catch?.(() => {});
+          chrome.action?.setTitle?.({ tabId: tab.id, title: '此页面不允许显示划词浮窗，请在普通网页选中文字。' })?.catch?.(() => {});
+        }
       }
-    }
-  });
+    });
+  }
   LT.SelectionTasks = { speak, translate, stopSpeech };
 })();

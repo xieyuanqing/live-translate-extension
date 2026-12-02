@@ -43,7 +43,19 @@ globalThis.LT = globalThis.LT || {};
 
   LT.YouTube = {
     player() {
-      return document.getElementById('movie_player');
+      const mp = document.getElementById('movie_player');
+      const fs = document.fullscreenElement;
+      if (fs && fs.tagName !== 'VIDEO' && fs.querySelector?.('video')) {
+        if (mp && (fs === mp || fs.contains?.(mp))) return mp;
+        return fs;
+      }
+      return (
+        mp ||
+        document.querySelector?.('.html5-video-player') ||
+        document.getElementById('player-container-id') ||
+        document.querySelector?.('video')?.parentElement ||
+        null
+      );
     },
 
     video() {
@@ -157,6 +169,7 @@ globalThis.LT = globalThis.LT || {};
         fn();
       };
       document.addEventListener('yt-navigate-finish', () => setTimeout(fire, 60));
+      window.addEventListener?.('state-navigateend', () => setTimeout(fire, 60));
       // 兜底：极少数跳转不派发 yt-navigate-finish
       setInterval(fire, 1500);
     },
