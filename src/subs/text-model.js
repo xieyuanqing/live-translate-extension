@@ -180,14 +180,22 @@ globalThis.LT = globalThis.LT || {};
   }
 
   /**
-   * @param {{config:object, system:string, user:string, signal?:AbortSignal, timeoutMs?:number}} args
+   * @param {{config:object, system:string, user:string, signal?:AbortSignal, timeoutMs?:number, onText?:(partial:string)=>void}} args
    * @returns {Promise<{text:string, finishReason:string, via:string}>}
    */
-  async function translate({ config, system, user, signal, timeoutMs }) {
+  async function translate({ config, system, user, signal, timeoutMs, onText }) {
     checkConfig(config);
     if (!config.model) throw new RequestError('未填写文字模型名，请在扩展设置里填写', { fatal: true });
     const req = buildRequest(config, system, user);
-    const res = await LT.Net.post({ ...req, signal, timeoutMs, path: config.path });
+    let lastLength = 0;
+    const onChunk = typeof onText === 'function' ? (raw) => {
+      const partial = collect(config.apiType, LT.Net.parseSse(raw));
+      if (!partial.error && partial.text.length > lastLength) {
+        lastLength = partial.text.length;
+        onText(partial.text);
+      }
+    } : undefined;
+    const res = await LT.Net.post({ ...req, signal, timeoutMs, path: config.path, ...(onChunk ? { onChunk } : {}) });
     if (!res.ok) {
       const retryAfterMs = res.status === 429 ? parseRetryAfter(res.retryAfter, res.text) : 0;
       const fatal = res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404;

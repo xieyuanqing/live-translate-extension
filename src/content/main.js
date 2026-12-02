@@ -414,6 +414,11 @@ globalThis.LT = globalThis.LT || {};
         caption.setCurrent(current);
         caption.render();
       },
+      onPatchLast: (suffix) => {
+        if (!isCurrent()) return;
+        caption.patchLastCommitted?.(suffix);
+        caption.render();
+      },
     });
   }
 
@@ -452,7 +457,8 @@ globalThis.LT = globalThis.LT || {};
         onOutputComplete: (info) => {
           if (!isCurrent()) return;
           session.debugLog.event('translation_done', { ...info, videoMs: Math.round(video.currentTime * 1000) }, true);
-          session.stabilizer.flush();
+          if (session.stabilizer.completeSegment) session.stabilizer.completeSegment();
+          else session.stabilizer.flush();
         },
         onDiagnostic: (type, value) => { if (isCurrent()) session.debugLog.event(type, value); },
       },

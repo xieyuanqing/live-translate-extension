@@ -76,14 +76,14 @@ async function harness(patch = {}) {
   const thread = new Node('ytd-comment-thread-renderer'); comments.append(thread);
   const expander = new Node('ytd-text-inline-expander'); thread.append(expander);
   const source = new Node('span'); source.id = 'content-text'; source.textContent = '次の曲も楽しみです'; expander.append(source);
-  const messageListeners = [], storageListeners = [], pageHide = [], timers = new Map(), calls = [];
+  const messageListeners = [], storageListeners = [], winListeners = {}, timers = new Map(), calls = [];
   let timerId = 0, raw, reads = 0;
   // 连续随机取 Key 时刻意交替，确保把随机有效 Key 当签名的回归一定会被发现。
   let randomPick = 0;
   const changingMath = Object.create(Math);
   changingMath.random = () => randomPick++ % 2 ? 0.99 : 0.01;
   const ctx = vm.createContext({
-    console, URL, Date, JSON, Math: changingMath, AbortController,
+    console, URL, Date, JSON, Math: changingMath, AbortController, TypeError,
     innerWidth: 1000, innerHeight: 800,
     getComputedStyle: node => ({ visibility: node.hidden ? 'hidden' : 'visible', color: 'rgb(15, 15, 15)',
       fontFamily: 'sans-serif', fontSize: '14px', fontWeight: '400', lineHeight: '20px', letterSpacing: 'normal' }),
@@ -93,7 +93,7 @@ async function harness(patch = {}) {
       querySelector: selector => selector === '#comments' ? comments : root.querySelector(selector),
       querySelectorAll: selector => selector === '#comments #content-text' ? root.all('#content-text') : root.all(selector) },
     MutationObserver: class { observe() {} disconnect() {} },
-    window: { addEventListener: (event, fn) => { if (event === 'pagehide') pageHide.push(fn); } },
+    window: { addEventListener: (event, fn) => { (winListeners[event] ||= []).push(fn); } },
     chrome: {
       storage: { local: { get: async () => { reads++; return { settings: raw }; } },
         onChanged: { addListener: fn => storageListeners.push(fn) } },
@@ -107,14 +107,14 @@ async function harness(patch = {}) {
   raw = LT.Settings.normalize({ enableCommentTranslation: true, enableChatTranslation: false, useMetadata: false,
     providers: [
       { id: 'subs', apiType: 'openai', apiKey: 'test-subs-key', model: 'subtitles-model' },
-      { id: 'comments-a', apiType: 'openai', baseUrl: 'https://comments.example/v1', apiKey: 'test-comment-key', model: 'comment-model' },
-      { id: 'comments-b', apiType: 'openai', baseUrl: 'https://comments.example/v1', apiKey: 'test-comment-key', model: 'comment-model' },
+      { id: 'comments-a', apiType: 'openai', baseUrl: 'https://comments.example/v1', apiKey: 'test-comment-key', model: 'comment-model', concurrency: 2 },
+      { id: 'comments-b', apiType: 'openai', baseUrl: 'https://comments.example/v1', apiKey: 'test-comment-key', model: 'comment-model', concurrency: 2 },
     ], subsProviderId: 'subs', commentProviderId: 'comments-a', ...patch });
   LT.YouTube = { isWatchPage: () => true, videoIdFromUrl: () => 'test-video', requestMeta: async () => null, onNavigate() {} };
   LT.LiveContext = { currentReview: () => null };
   LT.LiveLog = { safe: value => value, secretsFrom: () => [] };
   LT.Prompt = { formatMetadata: () => '' };
-  LT.TextModel.translate = args => new Promise(resolve => calls.push({ ...args, resolve }));
+  LT.TextModel.translate = args => new Promise((resolve, reject) => calls.push({ ...args, resolve, reject }));
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'src/content/youtube-comments.js'), 'utf8'), ctx);
   await until(() => timers.size > 0, '初始配置未完成读取');
   const runTimers = () => { for (const [id, callback] of [...timers]) { timers.delete(id); callback(); } };
@@ -123,7 +123,18 @@ async function harness(patch = {}) {
     for (const listener of messageListeners) listener({ type }, {}, resolve);
   });
   return {
-    LT, calls, root, source, reads: () => reads,
+    LT, calls, root, comments, source, runTimers, reads: () => reads,
+    addComment(text, rect) {
+      const threadNode = new Node('ytd-comment-thread-renderer');
+      const exp = new Node('ytd-text-inline-expander');
+      const item = new Node('span');
+      item.id = 'content-text';
+      item.textContent = text;
+      if (rect) item.getBoundingClientRect = () => rect;
+      exp.append(item); threadNode.append(exp); comments.append(threadNode);
+      return item;
+    },
+    scroll() { for (const fn of winListeners.scroll || []) fn(); },
     results: () => root.all('.lt-yt-text-result'),
     status: () => message(LT.MSG.QUERY_TEXT_STATUS),
     translate: () => message(LT.MSG.TRANSLATE_VISIBLE_COMMENTS),
@@ -138,7 +149,7 @@ async function harness(patch = {}) {
       const input = JSON.parse(calls[index].user);
       calls[index].resolve({ text: JSON.stringify({ translations: input.map(item => ({ id: item.id, text })) }) });
     },
-    dispose() { for (const callback of pageHide) callback(); timers.clear(); },
+    dispose() { for (const callback of winListeners.pagehide || []) callback(); timers.clear(); },
   };
 }
 
@@ -208,4 +219,65 @@ test('同地址同模型的不同接口 id 不复用另一接口的评论缓存'
   assert.notEqual(h.calls[1].config.id, h.calls[0].config.id);
   h.complete(1, '第二套接口译文');
   await until(() => h.results()[0]?.textContent === '第二套接口译文', '第二套接口译文未完成');
+});
+
+test('默认开启滚动自动翻译可见评论：首屏在途时下滑可并发追加新可见评论且不卡死', async t => {
+  const h = await harness(); t.after(() => h.dispose());
+  const offscreen = h.addComment('まだ画面外のコメント', { width: 200, height: 30, top: 1200, bottom: 1230, left: 0, right: 200 });
+  // 初始扫描已挂上防抖定时器，停留到期后自动翻译首屏可见评论，视口外评论不发请求。
+  h.runTimers();
+  await until(() => h.calls.length === 1, '首屏可见评论未自动发起翻译');
+  assert.equal(h.calls[0].timeoutMs, 60000);
+  assert.deepEqual(JSON.parse(h.calls[0].user).map(x => x.text), ['次の曲も楽しみです']);
+  // 首屏请求尚未返回，用户往下滚动使第二条进入视口，停留后并发发起第二批请求。
+  offscreen.getBoundingClientRect = () => ({ width: 200, height: 30, top: 120, bottom: 150, left: 0, right: 200 });
+  h.scroll();
+  h.scroll(); // 连续滚动防抖只触发一次
+  h.runTimers();
+  await until(() => h.calls.length === 2, '下滑后新可见评论未自动并发追加');
+  assert.deepEqual(JSON.parse(h.calls[1].user).map(x => x.text), ['まだ画面外のコメント']);
+  h.complete(0, '首屏译文');
+  h.complete(1, '下滑新增译文');
+  await until(() => h.results()[1]?.textContent === '下滑新增译文', '第二屏译文未渲染');
+  const st = await h.status();
+  assert.equal(st.comments.busy, false);
+  assert.equal(st.comments.translated, 2);
+});
+
+test('排队中断开的评论不泄漏 pending 锁死按钮；瞬时错误自动重试一次，致命错误暂停自动扫描', async t => {
+  const h = await harness({ providers: [
+    { id: 'comments-a', apiType: 'openai', baseUrl: 'https://comments.example/v1', apiKey: 'test-comment-key', model: 'comment-model', concurrency: 1 },
+  ], subsProviderId: 'comments-a', commentProviderId: 'comments-a' });
+  t.after(() => h.dispose());
+  for (let i = 0; i < 7; i++) h.addComment(`追加コメント ${i}`); // 连同初始 1 条共 8 条组成第 1 批
+  const vanished = h.addComment('消えるコメント'); // 第 9 条排在队列里等待第 2 批
+  await h.translate();
+  await until(() => h.calls.length === 1, '第一批未发起');
+  // 第 9 条尚在队列等待时节点被 YouTube 移除，第一批完成出队时不得残留 pending。
+  vanished.parentElement.parentElement.remove();
+  // 第一批模拟一次瞬时网络错误，应自动退避重试并在重试后成功。
+  h.calls[0].reject(new TypeError('network blip'));
+  await tick();
+  h.runTimers();
+  await until(() => h.calls.length === 2, '瞬时错误未自动重试');
+  h.complete(1, '重试成功译文');
+  await tick(); await tick();
+  const afterRetry = await h.status();
+  assert.equal(afterRetry.comments.busy, false);
+  assert.equal(afterRetry.comments.pending, 0);
+  assert.equal(afterRetry.comments.translated, 8);
+  // 接下来新增评论遇到致命错误时，应暂停自动滚动重复请求，直到手动点击恢复。
+  h.addComment('認証エラー確認');
+  h.scroll(); h.runTimers();
+  await until(() => h.calls.length === 3, '新评论未发起');
+  h.calls[2].reject(Object.assign(new Error('API Key 无效'), { fatal: true }));
+  await tick(); await tick();
+  assert.match((await h.status()).comments.error, /API Key 无效/);
+  h.scroll(); h.runTimers(); await tick();
+  assert.equal(h.calls.length, 3);
+  await h.translate();
+  await until(() => h.calls.length === 4, '手动点击未能恢复翻译');
+  h.complete(3, '恢复后译文');
+  await tick(); await tick();
+  assert.equal((await h.status()).comments.busy, false);
 });

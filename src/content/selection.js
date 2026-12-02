@@ -305,6 +305,9 @@
         if (value.error) showToast(value.error, 3500);
         setSpeechState(['preparing', 'playing'].includes(value.phase) ? value.phase : 'idle');
       }
+      if (value.type === 'translation-stream' && value.requestId === current.translationId) {
+        result.textContent = value.text; result.className = 'result'; result.lang = value.target;
+      }
       if (value.type === 'translation' && value.requestId === current.translationId) {
         translate.disabled = false; translate.classList.remove('busy');
         result.textContent = value.error || value.text; result.className = value.error ? 'result error' : 'result';

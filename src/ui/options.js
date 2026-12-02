@@ -61,7 +61,7 @@
   let videoAsrDefaultModel = '';
   let videoAsrAuthorized = true;
   const CHECK_FIELDS = ['autoStartLive', 'pauseOnAd', 'useMetadata', 'echoTargetLanguage', 'generateLiveContext',
-    'autoShowCached', 'videoAsrSendContext', 'enableChatTranslation', 'enableCommentTranslation'];
+    'autoShowCached', 'videoAsrSendContext', 'enableChatTranslation', 'enableCommentTranslation', 'autoTranslateComments'];
   const RANGE_FIELDS = ['metadataLimit', 'rotateSeconds', 'stabIdleMs', 'stabMaxChars'];
 
   // ---------- 保存 ----------

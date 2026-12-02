@@ -14,7 +14,7 @@ globalThis.LT = globalThis.LT || {};
   const relayOrigins = new Set(); // 本页内已确认直连失败的域名
   const bodyFor = (method, body) => (method === 'GET' || method === 'HEAD' ? undefined : body);
 
-  async function direct({ url, method, headers, body, signal }) {
+  async function direct({ url, method, headers, body, signal, onChunk }) {
     let res;
     try {
       res = await fetch(url, { method, headers, body: bodyFor(method, body), signal });
@@ -32,19 +32,28 @@ globalThis.LT = globalThis.LT || {};
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
-          text += dec.decode(value, { stream: true });
+          const piece = dec.decode(value, { stream: true });
+          if (piece) {
+            text += piece;
+            if (typeof onChunk === 'function') onChunk(text);
+          }
         }
-        text += dec.decode();
+        const tail = dec.decode();
+        if (tail) {
+          text += tail;
+          if (typeof onChunk === 'function') onChunk(text);
+        }
       } finally {
         reader.releaseLock();
       }
     } else {
       text = await res.text();
+      if (text && typeof onChunk === 'function') onChunk(text);
     }
     return { status: res.status, ok: res.ok, text, retryAfter };
   }
 
-  function relay({ url, method, headers, body, signal }) {
+  function relay({ url, method, headers, body, signal, onChunk }) {
     return new Promise((resolve, reject) => {
       let port;
       try {
@@ -77,7 +86,10 @@ globalThis.LT = globalThis.LT || {};
           ok = !!m.ok;
           retryAfter = m.retryAfter || '';
         } else if (m.type === 'chunk') {
-          text += m.text || '';
+          if (m.text) {
+            text += m.text;
+            if (typeof onChunk === 'function') onChunk(text);
+          }
         } else if (m.type === 'end') {
           finish(resolve, { status, ok, text, retryAfter });
         } else if (m.type === 'error') {

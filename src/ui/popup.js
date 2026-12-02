@@ -369,7 +369,8 @@
     const hasChatContext = !status || !!status.isLive || !!chat;
     $('chatToggleRow').classList.toggle('hidden', !hasChatContext);
     $('commentActions').classList.toggle('hidden', !settings.enableCommentTranslation);
-    $('translateVisibleComments').disabled = !show || !settings.enableCommentTranslation || !!comments?.busy;
+    $('translateVisibleComments').disabled = !show || !settings.enableCommentTranslation;
+    $('translateVisibleComments').textContent = settings.autoTranslateComments !== false ? '立即翻译可见评论' : '翻译当前可见评论';
     $('cancelCommentTranslation').disabled = !comments?.busy;
     $('cancelCommentTranslation').classList.toggle('hidden', !comments?.busy);
     const cloudChat = settings.chatProviderId !== 'local';

@@ -168,6 +168,47 @@ console.log('\n[2] 字幕稳定器');
     const r = collect(['第一句。第二句。第三句。']);
     check('单碎片多句全保留', r.committed.length === 3, JSON.stringify(r.committed));
   }
+  {
+    // 句末问号/句号紧跟右引号或组合标点时一体切出，不得把右引号留在 current 变成孤儿行
+    const r = collect(['比如“那是什么来着？”', '之类的。']);
+    check(
+      '句末标点吸附后置引号',
+      r.committed.join('|') === '比如“那是什么来着？”|之类的。' && r.current() === '',
+      JSON.stringify({ committed: r.committed, current: r.current() })
+    );
+  }
+  {
+    // 跨碎片迟到的闭合右引号直接补回上一句末尾，不单独产生一行 ”
+    const committed = [];
+    const s = new LT.SubtitleStabilizer({
+      idleCommitMs: 100000,
+      maxCurrentChars: 42,
+      onRender: (_cur, done) => committed.push(...done),
+      onPatchLast: (suffix) => { if (committed.length) committed[committed.length - 1] += suffix; },
+    });
+    s.onFragment('比如“那是什么来着？');
+    s.onFragment('”');
+    s.flush();
+    check('跨碎片迟到引号补回上一句', committed.length === 1 && committed[0] === '比如“那是什么来着？”', JSON.stringify(committed));
+  }
+  {
+    // 分段软完成：未带句末标点的短半句暂留等待下半句续接，不强切成半截闪行
+    const committed = [];
+    let current = '';
+    const s = new LT.SubtitleStabilizer({
+      idleCommitMs: 100000,
+      maxCurrentChars: 42,
+      detectOverlap: false,
+      suppressRepeats: false,
+      onRender: (cur, done) => { current = cur; committed.push(...done); },
+    });
+    s.onFragment('今年也');
+    s.completeSegment();
+    const held = current === '今年也' && committed.length === 0;
+    s.onFragment('和大家一起庆祝。');
+    s.reset(); // 清理内部短时定时器避免阻塞进程退出
+    check('短半句在分段结束时保留续接', held && committed.join('') === '今年也和大家一起庆祝。', JSON.stringify(committed));
+  }
 }
 
 // ---------- 3. 提示词 ----------

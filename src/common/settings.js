@@ -133,6 +133,7 @@ globalThis.LT = globalThis.LT || {};
     s.generateLiveContext = s.generateLiveContext !== false;
     s.enableChatTranslation = s.enableChatTranslation === true;
     s.enableCommentTranslation = s.enableCommentTranslation === true;
+    s.autoTranslateComments = s.autoTranslateComments !== false;
     s.ttsProvider = s.ttsProvider === 'gemini' ? 'gemini' : 'microsoft';
     s.ttsGeminiReuseKey = s.ttsGeminiReuseKey !== false;
     s.ttsGeminiApiKey = String(s.ttsGeminiApiKey || '').trim();

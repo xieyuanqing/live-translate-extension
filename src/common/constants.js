@@ -106,7 +106,8 @@ globalThis.LT = globalThis.LT || {};
     enableChatTranslation: false, // YouTube 聊天：默认 Chrome 本机翻译，也可显式选择文字接口
     chatProviderId: 'local',
     chatModel: '',
-    enableCommentTranslation: false, // YouTube 评论：独立选用文字接口，按需翻译
+    enableCommentTranslation: false, // YouTube 评论：独立选用文字接口
+    autoTranslateComments: true, // 开启评论翻译后，默认随滚动自动翻译当前可见评论
     commentTranslationStyle: 'plain',
     chatTranslationStyle: 'plain',
     commentTranslationColor: '#3478b8',

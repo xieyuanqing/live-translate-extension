@@ -382,3 +382,20 @@ test('offscreen 忽略旧停止和迟到播放回调，并释放旧音频 URL', 
   assert.equal(reports.filter(item=>item.phase==='playing').length,1);
   command(12,'stop'); assert.equal(revoked.length,2); assert.equal(plays[1].paused,true);
 });
+
+test('划词翻译携带独立短超时并向浮窗实时推送流式增量文本', async () => {
+  const h = tasks();
+  let capturedTimeout = 0;
+  h.ctx.LT.TextModel.translate = async args => {
+    capturedTimeout = args.timeoutMs;
+    args.onText?.('前半句');
+    return { text: '前半句，后半句完整译文' };
+  };
+  const p = h.port();
+  p.receive({ type: 'translate', text: '長い文章のテストです。', requestId: 88 });
+  await waitFor(() => p.replies.some(item => item.type === 'translation' && item.requestId === 88), '流式划词翻译应完成');
+  assert.equal(capturedTimeout, 45000);
+  const streamMsg = p.replies.find(item => item.type === 'translation-stream' && item.requestId === 88);
+  assert.equal(streamMsg?.text, '前半句');
+  assert.equal(p.replies.at(-1).text, '前半句，后半句完整译文');
+});

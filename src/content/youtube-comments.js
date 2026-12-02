@@ -1,7 +1,9 @@
-/** YouTube 评论按需翻译：单条/当前可见内容，独立文字接口、取消与页面内缓存。 */
+/** YouTube 评论翻译：默认随滚动自动翻译可见内容，也支持单条/当前可见手动触发、并发队列与取消。 */
 (() => {
   const LT = globalThis.LT;
   const T = LT.YouTubeText;
+  const COMMENT_TIMEOUT_MS = 60000;
+  const AUTO_DELAY_MS = 260;
   const sources = () => [...document.querySelectorAll('#comments #content-text')]
     .filter(node => !node.closest('.lt-yt-text'));
   let settings = LT.DEFAULTS;
@@ -10,8 +12,11 @@
   let generation = 0;
   let videoId = '';
   let scanTimer = null;
+  let autoTimer = null;
   let toolbar = null;
-  let processing = false;
+  let activeWorkers = 0;
+  let consecutiveErrors = 0;
+  let autoPaused = false;
   let error = '';
   let chat = null;
   let chatQueryAt = 0;
@@ -26,36 +31,56 @@
     return node;
   };
   const active = () => settings.enableCommentTranslation && LT.YouTube.isWatchPage();
+  const autoEnabled = () => active() && settings.autoTranslateComments !== false;
   const isCurrent = run => run === generation && videoId === LT.YouTube.videoIdFromUrl();
   const currentText = node => T.readText(node);
   const safeError = (err, snapshot = settings) => String(LT.LiveLog.safe(err?.message || '评论翻译失败', LT.LiveLog.secretsFrom(snapshot), 400));
   const pending = () => [...entries.values()].filter(entry => entry.pending).length;
+  const isBusy = () => activeWorkers > 0 || pending() > 0;
 
   function status() {
-    return { comments: { enabled: settings.enableCommentTranslation, busy: processing || pending() > 0,
-      pending: pending(), translated: [...entries.values()].filter(entry => entry.translated).length, error }, chat };
+    return {
+      comments: {
+        enabled: settings.enableCommentTranslation,
+        auto: settings.autoTranslateComments !== false,
+        busy: isBusy(),
+        pending: pending(),
+        translated: [...entries.values()].filter(entry => entry.translated).length,
+        error,
+      },
+      chat,
+    };
   }
 
   function refreshToolbar() {
     if (!toolbar) return;
-    const busy = processing || pending() > 0;
-    toolbar.visible.disabled = !active() || busy;
+    const busy = isBusy();
+    toolbar.visible.disabled = !active();
+    toolbar.visible.textContent = error && autoPaused ? '重试当前可见评论' : '翻译当前可见评论';
     toolbar.cancel.disabled = !busy;
     toolbar.cancel.hidden = !busy;
-    toolbar.state.textContent = error || (pending() ? `正在翻译 ${pending()} 条…` : '');
+    const count = pending();
+    toolbar.state.textContent = error
+      || (count ? `正在翻译 ${count} 条…` : (autoEnabled() ? '滚动至评论即可自动翻译' : ''));
   }
 
-  function reset({ remove = false } = {}) {
+  function reset({ remove = false, markStopped = false } = {}) {
     generation++;
     for (const controller of controllers) controller.abort();
     controllers.clear();
+    clearTimeout(autoTimer);
+    autoTimer = null;
     queue.length = 0;
-    processing = false;
+    activeWorkers = 0;
+    consecutiveErrors = 0;
+    if (!markStopped) autoPaused = false;
     error = '';
     for (const entry of entries.values()) {
+      if (markStopped && entry.pending) entry.stopped = true;
       entry.pending = false;
+      if (!markStopped) { entry.failed = false; entry.stopped = false; }
       entry.button.disabled = false;
-      entry.button.textContent = entry.translated ? '重新翻译' : '翻译';
+      entry.button.textContent = entry.translated ? '重新翻译' : (entry.failed ? '重试' : '翻译');
       entry.state.textContent = '';
       if (remove) entry.host.remove();
     }
@@ -75,7 +100,10 @@
       T.applySourceColor(entry.host, source);
       return entry;
     }
-    if (entry) entry.host.remove();
+    if (entry) {
+      entry.pending = false;
+      entry.host.remove();
+    }
     const host = make('div');
     host.className = 'lt-yt-text lt-yt-comment';
     T.applySourceColor(host, source);
@@ -97,9 +125,12 @@
     // YouTube 会限制 #expander 的高度，译文必须在它外面，否则长评论/回复会裁掉译文。
     const anchor = source.closest('ytd-text-inline-expander, ytd-expander, #expander') || source;
     anchor.after(host);
-    entry = { source, host, button, toggle, state, result: translated, original, pending: false, translated: '' };
+    entry = {
+      source, host, button, toggle, state, result: translated, original,
+      pending: false, failed: false, stopped: false, translated: '',
+    };
     entries.set(source, entry);
-    button.addEventListener('click', () => enqueue([entry], { force: !!entry.translated }));
+    button.addEventListener('click', () => enqueue([entry], { force: !!entry.translated, manual: true }));
     toggle.addEventListener('click', () => {
       translated.hidden = !translated.hidden;
       toggle.textContent = translated.hidden ? '显示译文' : '收起译文';
@@ -124,40 +155,79 @@
       host.append(visible, cancel, state);
       box.prepend(host);
       toolbar = { host, visible, cancel, state };
-      visible.addEventListener('click', translateVisible);
-      cancel.addEventListener('click', () => reset());
+      visible.addEventListener('click', () => translateVisible());
+      cancel.addEventListener('click', () => reset({ markStopped: true }));
     }
-    for (const [source, entry] of entries) if (!source.isConnected) { entry.host.remove(); entries.delete(source); }
+    for (const [source, entry] of entries) {
+      if (!source.isConnected) {
+        entry.pending = false;
+        entry.host.remove();
+        entries.delete(source);
+      }
+    }
     for (const source of sources()) mountEntry(source);
     refreshToolbar();
+    if (autoEnabled() && !autoPaused) scheduleAuto();
   }
 
   function scheduleScan() {
     if (active() && !scanTimer) scanTimer = setTimeout(scan, 150);
   }
 
+  // 滚动时重置等待窗口，避免飞快拖动滚动条把途中掠过的几十条评论全部发去请求。
+  function scheduleAuto() {
+    if (!autoEnabled() || autoPaused) return;
+    clearTimeout(autoTimer);
+    autoTimer = setTimeout(autoTranslateVisible, AUTO_DELAY_MS);
+  }
+
+  function autoTranslateVisible() {
+    autoTimer = null;
+    if (!autoEnabled() || autoPaused) return;
+    const box = document.querySelector('#comments');
+    if (!box) return;
+    const selected = sources().filter(T.visible).map(mountEntry).filter(Boolean);
+    if (selected.length) enqueue(selected, { manual: false });
+  }
+
   function translateVisible() {
     if (!active()) return { ok: false, error: '请先开启评论翻译' };
+    clearTimeout(autoTimer);
+    autoTimer = null;
+    autoPaused = false;
+    consecutiveErrors = 0;
     scan();
     const selected = sources().filter(T.visible).map(mountEntry).filter(Boolean);
-    enqueue(selected);
+    enqueue(selected, { manual: true });
     return { ok: true, count: selected.length };
   }
 
-  function enqueue(selected, { force = false } = {}) {
+  function enqueue(selected, { force = false, manual = false } = {}) {
     if (!active()) return;
+    if (manual) {
+      autoPaused = false;
+      consecutiveErrors = 0;
+      error = '';
+    }
     const snapshot = LT.Settings.normalize(JSON.parse(JSON.stringify(settings)));
+    let added = 0;
     for (const entry of selected) {
       if (entry.pending || (!force && entry.translated) || !entry.source.isConnected) continue;
-      if (entry.original.length > 6000) { entry.state.textContent = '这条评论超过 6000 字，第一版暂不支持'; continue; }
+      if (!manual && (entry.failed || entry.stopped)) continue;
+      if (entry.original.length > 6000) {
+        if (manual) entry.state.textContent = '单条评论超过 6000 字，暂不支持整条翻译';
+        continue;
+      }
       entry.pending = true;
+      entry.failed = false;
+      entry.stopped = false;
       entry.button.disabled = true;
       entry.state.textContent = '等待翻译…';
       queue.push({ entry, snapshot, force, generation });
+      added++;
     }
-    error = '';
     refreshToolbar();
-    pump();
+    if (added || queue.length) pump();
   }
 
   function parentText(entry) {
@@ -166,9 +236,34 @@
     return first && first !== entry.source ? currentText(first).slice(0, 3000) : '';
   }
 
-  async function pump() {
-    if (processing || !queue.length) return;
-    processing = true;
+  function waitAbortable(ms, signal) {
+    return new Promise(resolve => {
+      if (signal?.aborted) { resolve(); return; }
+      const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve(); };
+      const timer = setTimeout(done, ms);
+      signal?.addEventListener('abort', done, { once: true });
+    });
+  }
+
+  function maxWorkers() {
+    try {
+      const provider = LT.Settings.provider(settings, settings.commentProviderId);
+      return Math.min(3, Math.max(1, Number(provider?.concurrency) || 2));
+    } catch (_) {
+      return 1;
+    }
+  }
+
+  function pump() {
+    if (!active() || !queue.length) return;
+    const limit = maxWorkers();
+    while (activeWorkers < limit && queue.length) {
+      runWorker();
+    }
+  }
+
+  async function runWorker() {
+    activeWorkers++;
     const run = generation;
     try {
       while (queue.length && isCurrent(run) && active()) {
@@ -177,7 +272,11 @@
         while (queue.length && batch.length < 8 && (chars < 6000 || !batch.length)) {
           if (batch.length && chars + queue[0].entry.original.length > 6000) break;
           const job = queue.shift();
-          if (job.generation !== run || !job.entry.source.isConnected) continue;
+          if (job.generation !== run || !job.entry.source.isConnected || entries.get(job.entry.source) !== job.entry) {
+            job.entry.pending = false;
+            job.entry.button.disabled = false;
+            continue;
+          }
           batch.push(job);
           chars += job.entry.original.length;
         }
@@ -187,7 +286,9 @@
         controllers.add(controller);
         try {
           const config = LT.TextModel.resolve(snapshot, snapshot.commentProviderId, snapshot.commentModel);
-          if (!LT.TextModel.hasCredentials(config) || !config.model) throw new Error('请在「聊天与评论」选择接口，并在「接口」配置鉴权和模型名');
+          if (!LT.TextModel.hasCredentials(config) || !config.model) {
+            throw Object.assign(new Error('请在「API 与模型」为评论翻译选择接口，并填写凭据与模型名'), { fatal: true });
+          }
           const meta = snapshot.useMetadata ? await LT.YouTube.requestMeta() : null;
           if (!isCurrent(run) || controller.signal.aborted) return;
           const review = LT.LiveContext.currentReview?.();
@@ -203,37 +304,64 @@
           if (todo.length) {
             const input = todo.map((job, i) => ({ id: i + 1, text: job.entry.original, parent: parentText(job.entry) }));
             for (const job of todo) job.entry.state.textContent = '翻译中…';
-            const out = await LT.TextModel.translate({ config, system, user: JSON.stringify(input), signal: controller.signal });
-            if (!isCurrent(run) || controller.signal.aborted) return;
-            const translated = T.parseComments(out.text, input);
+            let translated;
+            for (let attempt = 0; ; attempt++) {
+              try {
+                const out = await LT.TextModel.translate({
+                  config, system, user: JSON.stringify(input),
+                  signal: controller.signal, timeoutMs: COMMENT_TIMEOUT_MS,
+                });
+                if (!isCurrent(run) || controller.signal.aborted) return;
+                translated = T.parseComments(out.text, input);
+                break;
+              } catch (err) {
+                if (attempt >= 1 || !isCurrent(run) || controller.signal.aborted || err?.fatal) throw err;
+                const retryable = err?.retryable || err?.name === 'TimeoutError' || err instanceof TypeError ||
+                  err?.status === 429 || (err?.status >= 500 && err?.status < 600) || /JSON|遗漏|不完整/.test(err?.message || '');
+                if (!retryable) throw err;
+                const waitMs = Math.min(5000, Math.max(1000, Number(err?.retryAfterMs) || 1200));
+                await waitAbortable(waitMs, controller.signal);
+                if (!isCurrent(run) || controller.signal.aborted) return;
+              }
+            }
             for (let i = 0; i < todo.length; i++) {
               const text = translated.get(i + 1);
               T.remember(cache, todo[i].key, text);
               apply(todo[i], text, run);
             }
+            consecutiveErrors = 0;
+            error = '';
           }
         } catch (err) {
-          if (!isCurrent(run)) return;
+          if (!isCurrent(run) || controller.signal.aborted) return;
           error = safeError(err, snapshot);
+          consecutiveErrors++;
           for (const job of batch) {
+            job.entry.failed = true;
             if (!job.entry.source.isConnected) continue;
             job.entry.state.textContent = error;
             job.entry.button.textContent = '重试';
           }
-          // 单次批量翻译遇到错误就停下来，不自动重复请求或继续消耗后续批次额度。
-          for (const job of queue.splice(0)) {
-            job.entry.pending = false;
-            job.entry.button.disabled = false;
-            job.entry.state.textContent = '已停止，请解决接口问题后重试';
+          // 致命配置错误或连续报错时暂停自动扫描并清空积压，避免滚动时无休止重试消耗额度。
+          if (err?.fatal || consecutiveErrors >= 2) {
+            autoPaused = true;
+            for (const job of queue.splice(0)) {
+              job.entry.pending = false;
+              job.entry.failed = true;
+              job.entry.button.disabled = false;
+              if (job.entry.source.isConnected) job.entry.state.textContent = '已暂停，请解决接口问题后重试';
+            }
           }
         } finally {
           controllers.delete(controller);
-          if (run === generation) for (const job of batch) { job.entry.pending = false; job.entry.button.disabled = false; }
+          if (run === generation) {
+            for (const job of batch) { job.entry.pending = false; job.entry.button.disabled = false; }
+          }
           refreshToolbar();
         }
       }
     } finally {
-      if (run === generation) { processing = false; refreshToolbar(); }
+      if (run === generation) { activeWorkers = Math.max(0, activeWorkers - 1); refreshToolbar(); }
     }
   }
 
@@ -242,6 +370,8 @@
     if (!isCurrent(run) || entries.get(entry.source) !== entry || !entry.host.isConnected ||
         !entry.source.isConnected || currentText(entry.source) !== entry.original) return;
     entry.translated = translated;
+    entry.failed = false;
+    entry.stopped = false;
     T.showResult(entry.result, entry.source, translated, job.snapshot.targetLang);
     T.applyResultStyle(entry.result, settings, 'comment');
     entry.toggle.hidden = false;
@@ -260,10 +390,14 @@
     const reusedKeys = provider.apiType === 'gemini' && !provider.apiKey ? LT.Settings.keyList(next) : [];
     const nextSignature = JSON.stringify([next.enableCommentTranslation, next.sourceLang, next.targetLang,
       provider, next.commentModel, reusedKeys, next.manualContext, next.useMetadata, next.metadataLimit]);
+    const turnedOnAuto = !settings.autoTranslateComments && next.autoTranslateComments;
     if (settings.enableChatTranslation !== next.enableChatTranslation) { chat = null; chatQueryAt = 0; }
     settings = next;
+    if (!next.autoTranslateComments) { clearTimeout(autoTimer); autoTimer = null; }
     if (signature !== nextSignature) { signature = nextSignature; reset({ remove: true }); }
+    else if (turnedOnAuto) { autoPaused = false; consecutiveErrors = 0; }
     for (const entry of entries.values()) T.applyResultStyle(entry.result, settings, 'comment');
+    refreshToolbar();
     scheduleScan();
   }
 
@@ -291,7 +425,7 @@
       loadSettings().then(() => reply(translateVisible()), err => reply({ ok: false, error: safeError(err) }));
       return true;
     }
-    if (msg?.type === LT.MSG.CANCEL_COMMENT_TRANSLATION) { reset(); reply({ ok: true }); return; }
+    if (msg?.type === LT.MSG.CANCEL_COMMENT_TRANSLATION) { reset({ markStopped: true }); reply({ ok: true }); return; }
     if (msg?.type === LT.MSG.CHAT_STATUS && (!msg.payload?.videoId || msg.payload.videoId === videoId)) chat = msg.payload;
   });
   chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes.settings) loadSettings().catch(() => {}); });
@@ -300,8 +434,16 @@
   // YouTube 深浅色切换只改 html 属性，不一定重绘评论正文；重采样字色，不重新翻译。
   const themeObserver = new MutationObserver(scheduleScan);
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['dark', 'class', 'style'] });
+  window.addEventListener('scroll', scheduleAuto, { passive: true });
+  window.addEventListener('resize', scheduleAuto, { passive: true });
   LT.YouTube.onNavigate(navigate);
   videoId = LT.YouTube.videoIdFromUrl();
   loadSettings().catch(() => {});
-  window.addEventListener('pagehide', () => { observer.disconnect(); themeObserver.disconnect(); clearTimeout(scanTimer); reset(); });
+  window.addEventListener('pagehide', () => {
+    observer.disconnect();
+    themeObserver.disconnect();
+    clearTimeout(scanTimer);
+    clearTimeout(autoTimer);
+    reset();
+  });
 })();

@@ -114,6 +114,7 @@ globalThis.LT = globalThis.LT || {};
       this.cooldownUntil = 0;
       this.requests = 0;
       this.lastIdx = -2;
+      this.lastPositiveIdx = -1;
       this.lastText = null;
       this.lastNote = '';
       this.lastNoteAt = 0;
@@ -1414,7 +1415,15 @@ globalThis.LT = globalThis.LT || {};
         }
         return;
       }
-      const idx = LT.SubsScheduler.indexAt(this.units, video.currentTime * 1000);
+      const nowMs = video.currentTime * 1000;
+      let idx = LT.SubsScheduler.indexAt(this.units, nowMs);
+      // 极短字幕（如 0.2s 语气词）说完落入空白间隙时，在不遮挡下一句的前提下托底留足 1.3s 阅读时间
+      if (idx < 0 && this.lastPositiveIdx >= 0 && this.lastPositiveIdx < this.units.length) {
+        const prev = this.units[this.lastPositiveIdx];
+        const holdUntil = Math.min(prev.end + 1000, Math.max(prev.end, prev.start + 1300));
+        if (nowMs >= prev.start && nowMs < holdUntil) idx = this.lastPositiveIdx;
+      }
+      if (idx >= 0) this.lastPositiveIdx = idx;
       const text = idx >= 0 ? this.texts[idx] : undefined;
       if (idx !== this.lastIdx || text !== this.lastText) {
         // 原文总是一起给：双语 / 仅原文模式下还没翻到的条目先显示原文，仅译文模式由字幕层忽略

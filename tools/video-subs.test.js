@@ -690,3 +690,88 @@ test('VPS 边转边译：20 分钟大段同频单次翻译、总体进度单调�
   assert.ok(statuses.some(t => /^流译：\d+% · 正在下载音频 50%/.test(t)), `未见下载总进度：${statuses.join(' | ')}`);
   assert.ok(statuses.some(t => /^流译：\d+% · 转写 \d+\/2 段.* · 翻译 \d+\/\d+ 块/.test(t)), `未见转写+翻译总进度：${statuses.join(' | ')}`);
 });
+
+test('极短点播字幕进入空白间隙时托底留足 1.3s，遇下一条立即切换不遮挡', async () => {
+  const h = harness({ unitCount: 2 });
+  h.LT.Segmenter.build = () => [
+    { id: 1, start: 1000, end: 1250, text: 'うん' }, // 仅 0.25s 的极短句
+    { id: 2, start: 1900, end: 3500, text: '次のセリフ' }, // 1.9s 开始下一句
+  ];
+  await h.start();
+  h.video.currentTime = 1.1; // 命中第 1 条
+  h.ctrl.tick();
+  assert.deepEqual(h.caption.shown.at(-1), ['译1', 'うん']);
+
+  h.video.currentTime = 1.6; // 已过 1.25s 终点但处于空白期且未满 1.3s，继续保留显示不闪退
+  h.ctrl.tick();
+  assert.deepEqual(h.caption.shown.at(-1), ['译1', 'うん']);
+
+  h.video.currentTime = 2.0; // 下一句在 1.9s 到达，立即切换为第 2 条不遮挡
+  h.ctrl.tick();
+  assert.deepEqual(h.caption.shown.at(-1), ['译2', '次のセリフ']);
+
+  // 若后面长时间空白，超过托底上限（start + 1.3s / end + 1.0s）后正常清空
+  h.video.currentTime = 4.0;
+  h.ctrl.tick();
+  assert.deepEqual(h.caption.shown.at(-1), ['', '']);
+});
+
+test('实时字幕层：短碎句同行续接合并，连发长句未满最短驻留时长不瞬时顶掉，设置预览双行保持独立', () => {
+  let now = 10000;
+  const timers = new Map();
+  let seq = 0;
+  const fakeDoc = {
+    createElement: tag => ({
+      tag, className: '', textContent: '', children: [],
+      style: { setProperty(k, v) { this[k] = v; } },
+      classList: { add() {}, remove() {}, toggle() {}, contains: () => true },
+      append(...ns) { this.children.push(...ns); },
+      appendChild(n) { this.children.push(n); },
+      replaceChildren(frag) { this.children = [...frag.children]; },
+      remove() {},
+    }),
+    createDocumentFragment: () => ({ children: [], appendChild(n) { this.children.push(n); } }),
+  };
+  const ctx = vm.createContext({
+    Date: { now: () => now },
+    setTimeout: (fn, ms) => { const id = ++seq; timers.set(id, { fn, at: now + ms }); return id; },
+    clearTimeout: id => timers.delete(id),
+    document: fakeDoc,
+    ResizeObserver: class { observe() {} disconnect() {} },
+    MutationObserver: class { observe() {} disconnect() {} },
+  });
+  load(ctx, 'src/common/constants.js');
+  load(ctx, 'src/content/caption-layer.js');
+  const player = fakeDoc.createElement('div');
+  player.clientWidth = 1280;
+  const layer = new ctx.LT.CaptionLayer();
+  layer.mount(player);
+  layer.applySettings({ ...ctx.LT.DEFAULTS, captionLines: 1 });
+
+  // 1) 设置页静态双行预览（两句均 > 8 字）：保持 2 行独立（按 captionLines=2）
+  layer.applySettings({ ...ctx.LT.DEFAULTS, captionLines: 2 });
+  layer.pushCommitted(['再上一句会逐渐变淡', '这是已经确认的上一句译文']);
+  assert.deepEqual([...layer.lines], ['再上一句会逐渐变淡', '这是已经确认的上一句译文']);
+
+  // 2) 实时短碎句：间隔 20ms 到达的「还有一个哦。」+「想看吗？」同行合并，不挤掉上一句
+  layer.clear();
+  layer.applySettings({ ...ctx.LT.DEFAULTS, captionLines: 1 });
+  layer.pushCommitted(['还有一个哦。']);
+  now += 20;
+  layer.pushCommitted(['想看吗？']);
+  assert.deepEqual([...layer.lines], ['还有一个哦。想看吗？']);
+
+  // 3) 极快连发两句长台词（仅隔 100ms）：captionLines=1 时旧句未满 1.6s 暂留缓冲，满 1.6s 后自动退场
+  layer.clear();
+  now = 20000;
+  layer.pushCommitted(['第一句是比较长的直播翻译字幕。']);
+  now += 100;
+  layer.pushCommitted(['第二句紧跟着在零点一秒后到达。']);
+  assert.equal(layer.lines.length, 2, '未满最短停留时间时应暂留上一行防止一闪而过');
+  assert.equal(timers.size, 1);
+
+  now = 21700;
+  for (const [id, t] of [...timers]) { timers.delete(id); t.fn(); }
+  assert.deepEqual([...layer.lines], ['第二句紧跟着在零点一秒后到达。']);
+  layer.unmount();
+});
