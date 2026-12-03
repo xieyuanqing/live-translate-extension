@@ -57,6 +57,12 @@ globalThis.LT = globalThis.LT || {};
       this.gate = !!open;
     }
 
+    ensureRunning() {
+      if (this.graph && this.graph.ctx && this.graph.ctx.state === 'suspended') {
+        this.graph.ctx.resume().catch(() => {});
+      }
+    }
+
     async attach(video) {
       this.detach();
       const generation = this.generation;
@@ -64,15 +70,22 @@ globalThis.LT = globalThis.LT || {};
       const graph = ensureGraph(video);
       this.graph = graph;
       if (graph.ctx.state === 'suspended') {
-        await graph.ctx.resume().catch(() => {});
+        // 无网页手势触发时（如移动端原生按钮）防止 resume 无限挂起
+        await Promise.race([
+          graph.ctx.resume().catch(() => {}),
+          new Promise((r) => setTimeout(r, 1200)),
+        ]);
         if (generation !== this.generation) return '';
       }
 
       const onBuf = (buf) => {
         if (generation !== this.generation || !this.gate) return;
-        const u8 = new Uint8Array(buf);
+        // 拷贝为本作用域纯 Uint8Array，避开 Firefox/Gecko 内容脚本跨区 ArrayBuffer Xray 限制
+        const raw = new Uint8Array(buf);
+        const u8 = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i++) u8[i] = raw[i];
         this.handlers.onChunk(u8);
-        this.#reportLevel(buf);
+        this.#reportLevel(u8.buffer);
       };
 
       // 优先 AudioWorklet（独立音频线程，YouTube 主线程再忙也不丢块）。

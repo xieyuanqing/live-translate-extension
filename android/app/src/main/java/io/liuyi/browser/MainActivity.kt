@@ -66,6 +66,19 @@ class MainActivity : AppCompatActivity() {
         @Volatile
         private var sharedRuntime: GeckoRuntime? = null
 
+        /**
+         * 反代常用 zstd 压缩流式响应；Gecko 内侧对增量到达的 zstd 分块可能卡住不返回，
+         * 表现是扩展后台 fetch 永不 resolve、网关却显示已发送完毕。这里让 Gecko 不再广告 zstd。
+         * 具体是否生效看面板里的“N 压缩”，仍是 zstd 说明偏好名没被采纳。
+         */
+        private fun writeGeckoConfig(context: Context): String {
+            val file = File(context.filesDir, "gecko-config.txt")
+            val text = "network.http.accept-encoding.secure=\"gzip, deflate, br\"\n" +
+                "network.http.accept-encoding=\"gzip, deflate\"\n"
+            if (!file.exists() || file.readText() != text) file.writeText(text)
+            return file.absolutePath
+        }
+
         fun obtainRuntime(context: Context): GeckoRuntime {
             return sharedRuntime ?: synchronized(this) {
                 sharedRuntime ?: GeckoRuntime.create(
@@ -74,6 +87,7 @@ class MainActivity : AppCompatActivity() {
                         .javaScriptEnabled(true)
                         .consoleOutput(true)
                         .remoteDebuggingEnabled(true)
+                        .configFilePath(writeGeckoConfig(context))
                         .build()
                 ).also { sharedRuntime = it }
             }

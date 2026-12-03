@@ -27,6 +27,8 @@ globalThis.LT = globalThis.LT || {};
       this.root = null;
       this.button = null;
       this.menu = null;
+      this.mobile = false;
+      this.overlayObserver = null;
       this.menuOpen = false;
       this.lastState = null;
       this.onDocPointerDown = (event) => {
@@ -42,17 +44,30 @@ globalThis.LT = globalThis.LT || {};
     }
 
     mount(player) {
-      const bar = player?.querySelector('.ytp-right-controls');
-      // 控制栏尚未出现时等下一次巡检；绝不退回到画面上的绝对定位悬浮入口。
+      const desktopBar = player?.querySelector('.ytp-right-controls') || null;
+      const isMobileSite = typeof location !== 'undefined' && location.hostname === 'm.youtube.com';
+      const mobile = !desktopBar && isMobileSite && !!player;
+      // 手机版 m.youtube.com 的 #player-control-overlay 盖在 #movie_player 之上；挂在 #player-container-id（或全屏节点）才能响应点击
+      const mobileHost = mobile
+        ? (document.fullscreenElement || document.getElementById?.('player-container-id') || player)
+        : null;
+      const bar = desktopBar || mobileHost;
+      // 桌面端控制栏尚未出现时等下一次巡检；仅在手机版 m.youtube.com 挂载触屏播放器内控入口。
       if (!bar) {
         this.unmount();
         return;
       }
-      if (this.player === player && this.bar === bar && this.root?.parentElement === bar) return;
+      if (this.player === player && this.bar === bar && this.mobile === mobile && this.root?.parentElement === bar) {
+        if (mobile) this.syncMobileOverlay();
+        return;
+      }
       this.unmount();
+      if (mobile && globalThis.getComputedStyle?.(bar)?.position === 'static' && bar.style) {
+        bar.style.position = 'relative';
+      }
 
       const root = document.createElement('div');
-      root.className = 'lt-player-controls';
+      root.className = mobile ? 'lt-player-controls lt-player-controls--mobile' : 'lt-player-controls';
       // YouTube 会在播放器根上处理双击等手势，按钮与二级菜单操作不能触发播放或全屏。
       for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'touchstart', 'touchend']) {
         root.addEventListener(type, (event) => {
@@ -95,11 +110,51 @@ globalThis.LT = globalThis.LT || {};
       const menu = this.buildMenu();
       root.appendChild(button);
       root.appendChild(menu);
-      bar.insertBefore(root, bar.firstChild);
+      if (mobile) bar.appendChild(root);
+      else bar.insertBefore(root, bar.firstChild);
       document.addEventListener?.('pointerdown', this.onDocPointerDown, true);
       document.addEventListener?.('keydown', this.onDocKeyDown, true);
-      Object.assign(this, { player, bar, root, button, menu });
+      Object.assign(this, { player, bar, root, button, menu, mobile });
+      if (mobile) this.watchMobileOverlay();
       if (this.lastState) this.update(this.lastState);
+    }
+
+    syncMobileOverlay() {
+      if (!this.mobile || !this.root) return;
+      const overlay = document.getElementById('player-control-overlay');
+      const shown = !!(overlay && overlay.classList.contains('fadein'));
+      this.root.dataset.overlayVisible = shown ? 'yes' : 'no';
+    }
+
+    watchMobileOverlay() {
+      this.overlayObserver?.disconnect();
+      this.overlayObserver = null;
+      const overlay = document.getElementById('player-control-overlay');
+      if (overlay && typeof MutationObserver === 'function') {
+        this.overlayObserver = new MutationObserver(() => this.syncMobileOverlay());
+        this.overlayObserver.observe(overlay, { attributes: true, attributeFilter: ['class'] });
+      }
+      this.syncMobileOverlay();
+    }
+
+    placeMobileMenu() {
+      if (!this.mobile || !this.menu || !this.button) return;
+      const rect = this.button.getBoundingClientRect();
+      const vw = globalThis.innerWidth || 390;
+      const vh = globalThis.innerHeight || 700;
+      const menuW = Math.min(288, vw - 20);
+      this.menu.style.width = `${menuW}px`;
+      const right = Math.max(10, Math.round(vw - rect.right));
+      this.menu.style.right = `${right}px`;
+      const belowTop = Math.round(rect.bottom + 8);
+      const estH = 264;
+      if (belowTop + estH <= vh - 12) {
+        this.menu.style.top = `${belowTop}px`;
+        this.menu.style.bottom = 'auto';
+      } else {
+        this.menu.style.top = `${Math.max(10, Math.round(vh - estH - 12))}px`;
+        this.menu.style.bottom = 'auto';
+      }
     }
 
     buildMenu() {
@@ -260,9 +315,12 @@ globalThis.LT = globalThis.LT || {};
       if (this.menu) this.menu.hidden = !next;
       if (this.button) this.button.setAttribute('aria-expanded', String(next));
       if (this.root) this.root.dataset.menuOpen = next ? 'yes' : 'no';
+      if (next && this.mobile) this.placeMobileMenu();
     }
 
     unmount() {
+      this.overlayObserver?.disconnect();
+      this.overlayObserver = null;
       document.removeEventListener?.('pointerdown', this.onDocPointerDown, true);
       document.removeEventListener?.('keydown', this.onDocKeyDown, true);
       this.root?.remove();
@@ -271,6 +329,7 @@ globalThis.LT = globalThis.LT || {};
       this.root = null;
       this.button = null;
       this.menu = null;
+      this.mobile = false;
       this.menuOpen = false;
       this.primaryAction = null;
     }

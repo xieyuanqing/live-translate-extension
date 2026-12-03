@@ -27,6 +27,34 @@
   bottom: calc(var(--lt-bottom, 11%) + 5.5%);
 }
 
+/* 手机版 m.youtube.com 专属排版：收窄左右留白、优化竖屏高度避让与紧凑状态条 */
+.lt-caption-layer.lt-mobile {
+  padding: 0 3%;
+  gap: 0.14em;
+  line-height: 1.28;
+}
+
+.lt-caption-layer.lt-mobile.lt-controls-visible {
+  bottom: calc(var(--lt-bottom, 11%) + 12%);
+}
+
+.lt-caption-layer.lt-mobile.lt-mobile-portrait.lt-controls-visible {
+  bottom: calc(var(--lt-bottom, 11%) + 18%);
+}
+
+.lt-caption-layer.lt-mobile .lt-line {
+  padding: 0.14em 0.48em;
+  border-radius: 5px;
+}
+
+.lt-status.lt-mobile {
+  top: 8px;
+  left: 8px;
+  max-width: 72%;
+  padding: 4px 9px;
+  font-size: 11px;
+}
+
 .lt-caption-layer.lt-hidden {
   display: none;
 }

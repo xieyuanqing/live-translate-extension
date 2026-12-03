@@ -65,6 +65,7 @@ function harness() {
   return Object.assign(h, { location, window, player,
     request: (args = want) => send('captions', args),
     tracks: () => send('tracks'),
+    meta: () => send('meta'),
     cancel: () => send('cancel'),
   });
 }
@@ -225,4 +226,15 @@ test('tracks 带上播放器选中轨、pot 状态和绝对 baseUrl', async () =
   assert.deepEqual(JSON.parse(JSON.stringify(info.selected)), { languageCode: 'ja', kind: 'asr', vssId: 'a.ja', translated: false });
   assert.equal(info.tracks[0].baseUrl, 'https://www.youtube.com/api/timedtext?v=vid-A&lang=ja&kind=asr');
   assert.equal(info.tracks[0].name, '日本語（自動生成）');
+});
+
+test('SPA 切换视频后播放器尚未更新时，meta 不返回旧视频串台数据', async () => {
+  const h = harness();
+  h.player.getPlayerResponse = () => ({ videoDetails: { videoId: 'vid-A', title: 'Old Video' } });
+  h.location.href = 'https://m.youtube.com/watch?v=vid-B';
+  assert.equal(await h.meta(), null);
+  h.player.getPlayerResponse = () => ({ videoDetails: { videoId: 'vid-B', title: 'New Video' } });
+  const m = await h.meta();
+  assert.equal(m.videoId, 'vid-B');
+  assert.equal(m.title, 'New Video');
 });

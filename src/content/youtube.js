@@ -26,6 +26,7 @@ globalThis.LT = globalThis.LT || {};
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const base = (code) => String(code || '').toLowerCase().split('-')[0];
+  const CHANNEL_LIVE_RE = /^\/(?:@[^/]+|channel\/[^/]+|c\/[^/]+|user\/[^/]+)\/live\/?$/;
 
   /** 把播放器当前选中的轨道对到列表里的一条：先按 vssId，再按语言加类型，最后只按语言。 */
   function matchSelected(tracks, selected) {
@@ -59,12 +60,27 @@ globalThis.LT = globalThis.LT || {};
     },
 
     video() {
+      const pick = (root) => {
+        if (!root) return null;
+        const list = root.querySelectorAll ? [...root.querySelectorAll('video')] : [root.querySelector?.('video')].filter(Boolean);
+        if (list.length <= 1) return list[0] || null;
+        return (
+          list.find((v) => !v.paused && (v.currentSrc || v.src) && v.readyState > 0) ||
+          list.find((v) => (v.currentSrc || v.src) && v.readyState > 0) ||
+          list.find((v) => v.currentSrc || v.src) ||
+          list[0]
+        );
+      };
       const p = this.player();
-      return p ? p.querySelector('video') : document.querySelector('video');
+      return pick(p) || pick(document);
     },
 
     isWatchPage() {
-      return location.pathname === '/watch' || location.pathname.startsWith('/live/');
+      return (
+        location.pathname === '/watch' ||
+        location.pathname.startsWith('/live/') ||
+        CHANNEL_LIVE_RE.test(location.pathname)
+      );
     },
 
     videoIdFromUrl() {

@@ -50,6 +50,7 @@ val syncExtensionAssets by tasks.registering {
         File(mobileExtDir, "mobile-selection.js").copyTo(File(extOut, "src/content/mobile-selection.js"), overwrite = true)
         File(mobileExtDir, "mobile-bg-play.js").copyTo(File(extOut, "src/main-world/mobile-bg-play.js"), overwrite = true)
         File(mobileExtDir, "mobile-bg-sync.js").copyTo(File(extOut, "src/content/mobile-bg-sync.js"), overwrite = true)
+        File(mobileExtDir, "mobile-net.js").copyTo(File(extOut, "src/content/mobile-net.js"), overwrite = true)
 
         // 为移动端抽屉中的 popup.html 补齐响应式 viewport 与全宽样式（不改动桌面端源文件）
         val popupHtml = File(extOut, "src/ui/popup.html")
@@ -68,7 +69,27 @@ val syncExtensionAssets by tasks.registering {
         val popupCss = File(extOut, "src/ui/popup.css")
         if (popupCss.exists()) {
             popupCss.appendText(
-                "\n/* Android 抽屉浮层自适应全宽 */\nhtml, body { width: 100%; max-width: 100%; max-height: none; min-height: 100vh; }\n",
+                "\n/* Android 抽屉浮层自适应全宽并隐藏桌面快捷键提示 */\nhtml, body { width: 100%; max-width: 100%; max-height: none; min-height: 100vh; }\n#hint { display: none !important; }\n",
+                Charsets.UTF_8
+            )
+        }
+        val optionsHtml = File(extOut, "src/ui/options.html")
+        if (optionsHtml.exists()) {
+            val html = optionsHtml.readText(Charsets.UTF_8)
+            if (!html.contains("mobile-net.js")) {
+                optionsHtml.writeText(
+                    html.replace(
+                        "<script src=\"../subs/net.js\"></script>",
+                        "<script src=\"../subs/net.js\"></script>\n    <script src=\"../content/mobile-net.js\"></script>"
+                    ),
+                    Charsets.UTF_8
+                )
+            }
+        }
+        val optionsCss = File(extOut, "src/ui/options.css")
+        if (optionsCss.exists()) {
+            optionsCss.appendText(
+                "\n/* Android 移动端隐藏桌面端全局快捷键配置 */\n.form-row:has(#openShortcuts) { display: none !important; }\n",
                 Charsets.UTF_8
             )
         }
@@ -151,6 +172,10 @@ val syncExtensionAssets by tasks.registering {
             }
             @Suppress("UNCHECKED_CAST")
             val jsList = (copy["js"] as? List<String>).orEmpty().toMutableList()
+            val netIndex = jsList.indexOf("src/subs/net.js")
+            if (netIndex >= 0) {
+                jsList.add(netIndex + 1, "src/content/mobile-net.js")
+            }
             if (copy["world"] == "MAIN") {
                 jsList.add(0, "src/main-world/mobile-bg-play.js")
             } else if (jsList.contains("src/content/main.js")) {

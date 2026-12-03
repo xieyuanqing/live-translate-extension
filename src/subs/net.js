@@ -14,13 +14,30 @@ globalThis.LT = globalThis.LT || {};
   const relayOrigins = new Set(); // 本页内已确认直连失败的域名
   const bodyFor = (method, body) => (method === 'GET' || method === 'HEAD' ? undefined : body);
 
+  // 最近一次请求走到哪一步，供面板显示；跨内核排查静默卡住时唯一可靠的信息。
+  let trace = null;
+  function startTrace(req) {
+    let origin = '';
+    try { origin = new URL(req.url).origin; } catch (_) { origin = ''; }
+    trace = { at: Date.now(), path: req.path || 'auto', origin };
+  }
+  function mark(phase, extra) {
+    if (!trace) return;
+    trace.phase = phase;
+    trace.ms = Date.now() - trace.at;
+    if (extra) Object.assign(trace, extra);
+  }
+
   async function direct({ url, method, headers, body, signal, onChunk }) {
     let res;
+    mark('direct-sent');
     try {
       res = await fetch(url, { method, headers, body: bodyFor(method, body), signal });
+      mark('head', { status: res.status, encoding: res.headers.get('content-encoding') || '' });
     } catch (err) {
-      // 只允许尚未收到响应的网络错误尝试另一条路径。
-      if (err instanceof TypeError) err.canRelay = true;
+      mark('direct-error', { message: String((err && err.message) || err).slice(0, 80) });
+      // 只允许尚未收到响应的网络错误尝试另一条路径；Firefox/Gecko 内容脚本的 fetch 抛出的 TypeError 可能跨 Realm。
+      if (err instanceof TypeError || (err && err.name === 'TypeError')) err.canRelay = true;
       throw err;
     }
     const retryAfter = res.headers.get('retry-after') || '';
@@ -32,6 +49,7 @@ globalThis.LT = globalThis.LT || {};
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
+          if (!trace || trace.phase !== 'chunk') mark('chunk');
           const piece = dec.decode(value, { stream: true });
           if (piece) {
             text += piece;
@@ -43,6 +61,7 @@ globalThis.LT = globalThis.LT || {};
           text += tail;
           if (typeof onChunk === 'function') onChunk(text);
         }
+        mark('end');
       } finally {
         reader.releaseLock();
       }
@@ -56,6 +75,7 @@ globalThis.LT = globalThis.LT || {};
   function relay({ url, method, headers, body, signal, onChunk }) {
     return new Promise((resolve, reject) => {
       let port;
+      mark('relay-open');
       try {
         port = chrome.runtime.connect({ name: LT.RELAY_PORT });
       } catch (err) {
@@ -67,10 +87,25 @@ globalThis.LT = globalThis.LT || {};
       let retryAfter = '';
       let text = '';
       let settled = false;
+      let heartbeat = null;
+      const schedulePing = () => {
+        // 慢思考模型首包可能超过 30 秒：周期性发轻量 ping，防止 MV3 后台事件页/SW 空闲回收断连。
+        heartbeat = setTimeout(() => {
+          if (settled) return;
+          try {
+            port.postMessage({ type: 'ping' });
+            schedulePing();
+          } catch (_) {
+            /* 端口已断开，交由 onDisconnect 收尾 */
+          }
+        }, 12000);
+      };
       const onAbort = () => finish(reject, new DOMException('已取消', 'AbortError'));
       const finish = (fn, value) => {
         if (settled) return;
         settled = true;
+        clearTimeout(heartbeat);
+        heartbeat = null;
         if (signal) signal.removeEventListener('abort', onAbort);
         try {
           port.disconnect();
@@ -85,18 +120,25 @@ globalThis.LT = globalThis.LT || {};
           status = m.status;
           ok = !!m.ok;
           retryAfter = m.retryAfter || '';
+          mark('head', { status: m.status, encoding: m.encoding || '' });
         } else if (m.type === 'chunk') {
           if (m.text) {
+            if (!trace || (trace.phase !== 'chunk' && trace.phase !== 'end')) mark('chunk');
             text += m.text;
             if (typeof onChunk === 'function') onChunk(text);
           }
         } else if (m.type === 'end') {
+          mark('end');
           finish(resolve, { status, ok, text, retryAfter });
         } else if (m.type === 'error') {
+          mark('error', { message: String(m.message || '后台转发失败').slice(0, 80) });
           finish(reject, new Error(m.message || '后台转发失败'));
         }
       });
-      port.onDisconnect.addListener(() => finish(reject, new Error('后台连接中断，请重试')));
+      port.onDisconnect.addListener(() => {
+        mark('disconnect');
+        finish(reject, new Error('后台连接中断，请重试'));
+      });
       if (signal) {
         if (signal.aborted) {
           finish(reject, new DOMException('已取消', 'AbortError'));
@@ -106,6 +148,8 @@ globalThis.LT = globalThis.LT || {};
       }
       try {
         port.postMessage({ type: 'fetch', method, url, headers, body: bodyFor(method, body) });
+        mark('relay-sent');
+        if (!settled) schedulePing();
       } catch (err) {
         finish(reject, err);
       }
@@ -119,9 +163,11 @@ globalThis.LT = globalThis.LT || {};
   async function route(req) {
     const origin = new URL(req.url).origin;
     const path = req.path || 'auto';
-    if (path === 'relay' || (path === 'auto' && relayOrigins.has(origin))) {
+    if (path === 'relay' || (path === 'auto' && (LT.Net.preferRelay || relayOrigins.has(origin)))) {
+      if (trace) trace.route = 'relay';
       return Object.assign(await relay(req), { via: 'relay' });
     }
+    if (trace) trace.route = 'direct';
     try {
       return Object.assign(await direct(req), { via: 'direct' });
     } catch (err) {
@@ -137,6 +183,7 @@ globalThis.LT = globalThis.LT || {};
    * @param {{url:string, method?:string, headers:object, body?:string, signal?:AbortSignal, path?:string, timeoutMs?:number}} req
    */
   async function request(req) {
+    startTrace(req);
     const method = String(req.method || 'POST').toUpperCase();
     const controller = new AbortController();
     const onAbort = () => controller.abort();
@@ -199,5 +246,8 @@ globalThis.LT = globalThis.LT || {};
     return events;
   }
 
-  LT.Net = { request, post, parseSse, relayOrigins };
+  LT.Net = {
+    request, post, parseSse, relayOrigins, preferRelay: false,
+    trace: () => (trace ? { ...trace, ageMs: Date.now() - trace.at } : null),
+  };
 })();

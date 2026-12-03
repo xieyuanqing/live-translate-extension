@@ -107,3 +107,21 @@ test('自定义鉴权头在直连失败转后台时原样保留', async () => {
   assert.deepEqual(direct[0], headers);
   assert.deepEqual(sent[0].headers, headers);
 });
+
+test('跨作用域 TypeError 也能回退到后台转发', async () => {
+  const crossRealmErr = Object.assign(new Error('NetworkError when attempting to fetch resource.'), { name: 'TypeError' });
+  const h = harness(async () => { throw crossRealmErr; });
+  const res = await h.net.post(req);
+  assert.equal(res.via, 'relay');
+  assert.equal(h.connections(), 1);
+});
+
+test('开启 preferRelay 时 auto 模式直接走插件后台，不向网页上下文发直连请求', async () => {
+  let directCalls = 0;
+  const h = harness(async () => { directCalls++; throw new Error('should not call direct'); });
+  h.net.preferRelay = true;
+  const res = await h.net.post(req);
+  assert.equal(res.via, 'relay');
+  assert.equal(directCalls, 0);
+  assert.equal(h.connections(), 1);
+});

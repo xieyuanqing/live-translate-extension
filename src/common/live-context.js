@@ -12,15 +12,45 @@ globalThis.LT = globalThis.LT || {};
       .slice(0, max);
   }
 
-  function parse(text) {
-    const raw = String(text || '');
+  function extractJson(raw) {
+    const candidates = [];
+    const fenceRe = /```(?:json)?\s*([\s\S]*?)```/gi;
+    let m;
+    while ((m = fenceRe.exec(raw))) {
+      const inner = m[1];
+      const a = inner.indexOf('{');
+      const b = inner.lastIndexOf('}');
+      if (a >= 0 && b > a) candidates.push(inner.slice(a, b + 1));
+    }
     const first = raw.indexOf('{');
     const last = raw.lastIndexOf('}');
-    if (first < 0 || last <= first) throw new Error('文字模型没有返回 JSON 背景');
-    const value = JSON.parse(raw.slice(first, last + 1));
-    const background = clean(value.background, 240);
+    if (first >= 0 && last > first) candidates.push(raw.slice(first, last + 1));
+    if (!candidates.length) throw new Error('文字模型没有返回 JSON 背景');
+    let lastErr;
+    for (const slice of candidates) {
+      try {
+        return JSON.parse(slice);
+      } catch (err) {
+        try {
+          return JSON.parse(slice.replace(/,\s*([}\]])/g, '$1'));
+        } catch (_) {
+          lastErr = err;
+        }
+      }
+    }
+    throw lastErr;
+  }
+
+  function parse(text) {
+    const value = extractJson(String(text || ''));
+    const background = clean(value && value.background, 240);
     const phrases = {};
-    const entries = Array.isArray(value.terms) ? value.terms : [];
+    const rawTerms = value && (value.terms ?? value.phrases);
+    const entries = Array.isArray(rawTerms)
+      ? rawTerms
+      : rawTerms && typeof rawTerms === 'object'
+        ? Object.entries(rawTerms).map(([source, target]) => ({ source, target }))
+        : [];
     for (const item of entries.slice(0, 20)) {
       const source = clean(item && item.source, 32);
       const target = clean(item && item.target, 32);

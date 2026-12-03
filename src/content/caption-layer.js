@@ -29,6 +29,7 @@ globalThis.LT = globalThis.LT || {};
       this.settings = LT.DEFAULTS;
       this.resizeObserver = null;
       this.classObserver = null;
+      this.overlayObserver = null;
       this.statusTimer = null;
       this.holdTimer = null;
     }
@@ -45,11 +46,12 @@ globalThis.LT = globalThis.LT || {};
         player.style.position = 'relative';
       }
 
+      const isMobile = typeof location !== 'undefined' && location.hostname === 'm.youtube.com';
       this.root = document.createElement('div');
-      this.root.className = 'lt-caption-layer';
+      this.root.className = isMobile ? 'lt-caption-layer lt-mobile' : 'lt-caption-layer';
 
       this.status = document.createElement('div');
-      this.status.className = 'lt-status lt-hidden';
+      this.status.className = isMobile ? 'lt-status lt-mobile lt-hidden' : 'lt-status lt-hidden';
       const dot = document.createElement('span');
       dot.className = 'lt-dot';
       this.statusText = document.createElement('span');
@@ -66,8 +68,10 @@ globalThis.LT = globalThis.LT || {};
     unmount() {
       if (this.resizeObserver) this.resizeObserver.disconnect();
       if (this.classObserver) this.classObserver.disconnect();
+      if (this.overlayObserver) this.overlayObserver.disconnect();
       this.resizeObserver = null;
       this.classObserver = null;
+      this.overlayObserver = null;
       clearTimeout(this.statusTimer);
       clearTimeout(this.holdTimer);
       this.holdTimer = null;
@@ -250,11 +254,20 @@ globalThis.LT = globalThis.LT || {};
       }
     }
 
-    /** 字号跟播放器宽度走，全屏时自动变大。 */
+    /** 字号跟播放器宽度走，全屏时自动变大；手机版竖屏/横屏使用更适合小屏阅读的比例。 */
     #scaleFont() {
       if (!this.root || !this.player) return;
       const w = this.player.clientWidth || 640;
-      const px = Math.min(46, Math.max(13, w * 0.0225)) * this.settings.captionScale;
+      const isMobile = typeof location !== 'undefined' && location.hostname === 'm.youtube.com';
+      let basePx;
+      if (isMobile) {
+        const portrait = w < 600;
+        this.root.classList.toggle('lt-mobile-portrait', portrait);
+        basePx = portrait ? Math.min(20, Math.max(14.5, w * 0.036)) : Math.min(44, Math.max(18, w * 0.026));
+      } else {
+        basePx = Math.min(46, Math.max(13, w * 0.0225));
+      }
+      const px = basePx * this.settings.captionScale;
       this.root.style.setProperty('--lt-font', `${px.toFixed(1)}px`);
     }
 
@@ -262,13 +275,18 @@ globalThis.LT = globalThis.LT || {};
       this.resizeObserver = new ResizeObserver(() => this.#scaleFont());
       this.resizeObserver.observe(this.player);
 
-      // 播放器隐藏控制条时会带上 ytp-autohide；手机版 m.youtube.com 没有桌面底栏时不常驻上移
+      const isMobile = typeof location !== 'undefined' && location.hostname === 'm.youtube.com';
+      // 播放器隐藏控制条时会带上 ytp-autohide；手机版 m.youtube.com 改为跟随 #player-control-overlay.fadein 避让进度条
       const sync = () => {
-        const mobileNoDesktopBar =
-          typeof location !== 'undefined' &&
-          location.hostname === 'm.youtube.com' &&
-          !this.player.querySelector?.('.ytp-chrome-bottom');
-        const hidden = mobileNoDesktopBar ? true : this.player.classList.contains('ytp-autohide');
+        if (isMobile) {
+          const overlay = document.getElementById('player-control-overlay');
+          const mobileBarShown = !!(overlay && overlay.classList.contains('fadein'));
+          const hasDesktopBar = !!this.player.querySelector?.('.ytp-chrome-bottom');
+          const visible = mobileBarShown || (hasDesktopBar && !this.player.classList.contains('ytp-autohide'));
+          this.root.classList.toggle('lt-controls-visible', visible);
+          return;
+        }
+        const hidden = this.player.classList.contains('ytp-autohide');
         this.root.classList.toggle('lt-controls-visible', !hidden);
       };
       this.classObserver = new MutationObserver(sync);
@@ -276,6 +294,13 @@ globalThis.LT = globalThis.LT || {};
         attributes: true,
         attributeFilter: ['class'],
       });
+      if (isMobile) {
+        const overlay = document.getElementById('player-control-overlay');
+        if (overlay) {
+          this.overlayObserver = new MutationObserver(sync);
+          this.overlayObserver.observe(overlay, { attributes: true, attributeFilter: ['class'] });
+        }
+      }
       sync();
     }
   }

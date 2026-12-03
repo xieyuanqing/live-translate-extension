@@ -12,24 +12,81 @@
   let port = null;
   let lastStatus = null;
 
-  // 手机 Gecko 内核无 Chrome 本地 Translator API：首次初始化若仍为默认 'local'，自动切到首个文字模型接口
-  (async () => {
+  // 手机 Gecko 内核无 Chrome 本地 Translator API：初始化及导入电脑设置后，若仍为 'local' 自动切到可用文字接口
+  async function migrateLocalChatProvider() {
     if (globalThis.Translator?.create || !LT?.Settings) return;
     try {
       const raw = await api.storage.local.get('settings');
       if (!raw?.settings || !raw.settings.chatProviderId || raw.settings.chatProviderId === 'local') {
         const norm = LT.Settings.normalize(raw?.settings || {});
-        if (norm.subsProviderId) {
+        const targetProviderId = norm.commentProviderId || norm.subsProviderId;
+        const targetModel = norm.chatModel || norm.commentModel || norm.subsModel || '';
+        if (targetProviderId) {
           await LT.Settings.save({
-            chatProviderId: norm.subsProviderId,
-            chatModel: norm.chatModel || norm.subsModel || '',
+            chatProviderId: targetProviderId,
+            chatModel: targetModel,
           });
         }
       }
     } catch (_) {
       /* 忽略首次存储初始化异常 */
     }
-  })();
+  }
+  migrateLocalChatProvider();
+  api.storage?.onChanged?.addListener((changes, area) => {
+    if (area === 'local' && changes.settings?.newValue?.chatProviderId === 'local') {
+      migrateLocalChatProvider();
+    }
+  });
+
+  // 移动端请求头净化：
+  // 1) 扩展后台发起的 API / VPS 请求剥除 Origin 与 Referer，并禁用 SSE 响应压缩，避免反代 zstd 缓冲卡住流；
+  // 2) 非 YouTube 域名的直播 WebSocket 握手剥除网页 Origin / Referer。
+  if (api.webRequest?.onBeforeSendHeaders) {
+    const YT_HOST_RE = /(^|\.)youtube\.com$|(^|\.)googlevideo\.com$|(^|\.)ytimg\.com$/i;
+    try {
+      api.webRequest.onBeforeSendHeaders.addListener(
+        (details) => {
+          let host = '';
+          try { host = new URL(details.url).hostname; } catch (_) { return {}; }
+          if (YT_HOST_RE.test(host)) return {};
+          const isBgRequest = details.tabId === -1;
+          const isWs = details.type === 'websocket';
+          if (!isBgRequest && !isWs) return {};
+          let changed = false;
+          let sawAcceptEncoding = false;
+          const requestHeaders = [];
+          for (const h of details.requestHeaders || []) {
+            const lower = h.name.toLowerCase();
+            if (lower === 'referer' || lower === 'origin') {
+              changed = true;
+              continue;
+            }
+            if (isBgRequest && lower === 'accept-encoding') {
+              sawAcceptEncoding = true;
+              if ((h.value || '').toLowerCase() !== 'identity') {
+                changed = true;
+                requestHeaders.push({ name: h.name, value: 'identity' });
+              } else {
+                requestHeaders.push(h);
+              }
+              continue;
+            }
+            requestHeaders.push(h);
+          }
+          if (isBgRequest && !sawAcceptEncoding) {
+            changed = true;
+            requestHeaders.push({ name: 'Accept-Encoding', value: 'identity' });
+          }
+          return changed ? { requestHeaders } : {};
+        },
+        { urls: ['<all_urls>'] },
+        ['blocking', 'requestHeaders']
+      );
+    } catch (_) {
+      /* 忽略不支持该过滤器的环境 */
+    }
+  }
 
   function postNative(payload) {
     if (!port) return false;

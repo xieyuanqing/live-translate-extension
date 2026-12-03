@@ -12,6 +12,7 @@ globalThis.LT = globalThis.LT || {};
 
   const caption = new LT.CaptionLayer();
   let settings = LT.DEFAULTS;
+  const pageVideoId = () => LT.YouTube.videoIdFromUrl() || (LT.YouTube.isWatchPage() ? (globalThis.location?.pathname || '') : '');
 
   // 整片字幕（视频 / 回放）：读字幕轨、文字模型翻译、缓存、按播放时间显示。
   // 和直播会话共用字幕层，两者互斥：开始一边就让另一边让位。
@@ -23,12 +24,12 @@ globalThis.LT = globalThis.LT || {};
 
   const playerControls = new LT.PlayerControls({
     onToggleCaptions: () => {
-      if (!LT.YouTube.isWatchPage() || currentVideoId !== LT.YouTube.videoIdFromUrl()) return;
+      if (!LT.YouTube.isWatchPage() || currentVideoId !== pageVideoId()) return;
       if (session.phase !== 'idle' || currentMeta?.isLive) setLiveCaptionsVisible(!liveCaptionsVisible);
       else videoSubs.setVisible(!videoSubs.visible);
     },
     onToggleTranslation: () => {
-      if (!LT.YouTube.isWatchPage() || currentVideoId !== LT.YouTube.videoIdFromUrl()) return;
+      if (!LT.YouTube.isWatchPage() || currentVideoId !== pageVideoId()) return;
       if (session.phase !== 'idle' || currentMeta?.isLive) {
         if (session.phase === 'idle') {
           userStoppedFor = '';
@@ -44,7 +45,7 @@ globalThis.LT = globalThis.LT || {};
       }
     },
     onRetranslate: () => {
-      if (!LT.YouTube.isWatchPage() || currentVideoId !== LT.YouTube.videoIdFromUrl()) return;
+      if (!LT.YouTube.isWatchPage() || currentVideoId !== pageVideoId()) return;
       if (session.phase === 'idle' && !currentMeta?.isLive) startVideoSubs(true);
     },
     onUpdateSettings: (patch) => {
@@ -112,6 +113,7 @@ globalThis.LT = globalThis.LT || {};
       captionDisplayMode: settings.captionDisplayMode,
       liveProvider: session.snapshot ? session.snapshot.provider : settings.liveProvider,
       contextStatus: session.snapshot ? session.snapshot.contextStatus : '',
+      contextError: session.snapshot ? (session.snapshot.contextError || '') : '',
       generatedTerms: session.snapshot ? session.snapshot.generatedTerms : 0,
       direction: session.snapshot
         ? `${LT.sourceLabel(session.snapshot.sourceLang)} → ${LT.targetLabel(
@@ -123,6 +125,7 @@ globalThis.LT = globalThis.LT || {};
       tempContext,
       liveReviewRevision,
       previewBusy,
+      netTrace: previewBusy ? LT.Net?.trace?.() || null : null,
       latestCaption: String(
         caption.current || (caption.lines?.length ? caption.lines[caption.lines.length - 1] : '') || ''
       ).slice(0, 120),
@@ -186,12 +189,12 @@ globalThis.LT = globalThis.LT || {};
       runSettings.qwenApiKey, runSettings.qwenWorkspaceHost, runSettings.sourceLang, runSettings.targetLang,
       runSettings.useMetadata, runSettings.metadataLimit, runSettings.manualContext, runSettings.generateLiveContext,
       runSettings.liveContextTimeoutSeconds, contextProvider];
-    return JSON.stringify([LT.YouTube.videoIdFromUrl(), config, meta, notes]);
+    return JSON.stringify([meta?.videoId || pageVideoId(), config, meta, notes]);
   }
 
   async function prepareContext(runSettings, meta, notes, debugLog = LT.LiveLog.NOOP, opts = {}) {
     const provider = runSettings.liveProvider === 'qwen' ? 'qwen' : 'gemini';
-    const videoId = meta?.videoId || LT.YouTube.videoIdFromUrl();
+    const videoId = meta?.videoId || pageVideoId();
     const metadataText = runSettings.useMetadata ? LT.Prompt.formatMetadata(meta, runSettings.metadataLimit) : '';
     const userNotes = [runSettings.manualContext, notes].filter(Boolean).join('\n');
     const key = contextKey(runSettings, meta, notes);
@@ -282,9 +285,10 @@ globalThis.LT = globalThis.LT || {};
     if (!LT.YouTube.isWatchPage()) throw new Error('请先打开 YouTube 视频页');
     if (session.phase !== 'idle') throw new Error('请先停止翻译，再生成开播预览');
     const generation = ++previewGeneration;
-    const videoId = LT.YouTube.videoIdFromUrl();
+    const videoId = pageVideoId();
+    const urlId = LT.YouTube.videoIdFromUrl();
     const notes = tempContext;
-    const isCurrent = () => generation === previewGeneration && videoId === LT.YouTube.videoIdFromUrl() && session.phase === 'idle';
+    const isCurrent = () => generation === previewGeneration && videoId === pageVideoId() && session.phase === 'idle';
     previewBusy = true;
     previewCache = null;
     pushStatus();
@@ -292,7 +296,7 @@ globalThis.LT = globalThis.LT || {};
       const runSettings = await LT.Settings.load();
       if (!isCurrent()) throw new Error('预览已取消');
       let meta = currentMeta;
-      if (runSettings.useMetadata && (!meta || meta.videoId !== videoId)) meta = await LT.YouTube.waitForMeta({ videoId, tries: 4 });
+      if (runSettings.useMetadata && (!meta || (urlId && meta.videoId !== urlId))) meta = await LT.YouTube.waitForMeta({ videoId: urlId, tries: 4 });
       if (!isCurrent()) throw new Error('预览已取消');
       const result = await prepareContext(runSettings, meta, notes, LT.LiveLog.NOOP, { force: true });
       if (!isCurrent()) throw new Error('预览已取消');
@@ -355,9 +359,10 @@ globalThis.LT = globalThis.LT || {};
 
   async function freezeSnapshot(run, isCurrent) {
     const { runSettings, liveProvider, videoId, reason, runTempContext } = run;
+    const urlId = LT.YouTube.videoIdFromUrl();
     let meta = currentMeta;
-    if (runSettings.useMetadata && (!meta || meta.videoId !== videoId)) {
-      meta = await LT.YouTube.waitForMeta({ videoId: LT.YouTube.videoIdFromUrl(), tries: 4 });
+    if (runSettings.useMetadata && (!meta || (urlId && meta.videoId !== urlId))) {
+      meta = await LT.YouTube.waitForMeta({ videoId: urlId, tries: 4 });
       if (!isCurrent()) return null;
       if (meta) currentMeta = meta;
     }
@@ -387,11 +392,12 @@ globalThis.LT = globalThis.LT || {};
       provider: liveProvider,
       generatedTerms: generated ? Object.keys(generated.phrases).length : 0,
       contextStatus: review.contextStatus,
+      contextError: liveReview?.contextError || '',
       sourceLang: runSettings.sourceLang,
       targetLang: runSettings.targetLang,
       metaUsed: liveProvider === 'gemini' && !!metadataText,
       tempUsed: liveProvider === 'gemini' && !!runTempContext,
-      videoId: LT.YouTube.videoIdFromUrl(),
+      videoId: meta?.videoId || urlId || videoId,
     };
     console.info(
       `[流译] 开始（${reason}）｜${liveProvider === 'qwen' ? '千问 3.8' : 'Gemini 3.5'}｜${LT.sourceLabel(
@@ -496,9 +502,9 @@ globalThis.LT = globalThis.LT || {};
     const generation = ++sessionGeneration;
     previewGeneration++;
     previewBusy = false;
-    const videoId = LT.YouTube.videoIdFromUrl();
+    const videoId = pageVideoId();
     const runTempContext = tempContext;
-    const isCurrent = () => generation === sessionGeneration && videoId === LT.YouTube.videoIdFromUrl();
+    const isCurrent = () => generation === sessionGeneration && videoId === pageVideoId();
     session.phase = 'starting';
     session.error = '';
     pushStatus();
@@ -589,6 +595,7 @@ globalThis.LT = globalThis.LT || {};
     const ad = settings.pauseOnAd && LT.YouTube.adShowing();
     const paused = !video || video.paused;
     const silent = !!video && (video.muted || video.volume === 0);
+    if (!paused && !silent) session.tap.ensureRunning?.();
     session.tap.setGate(!ad && !paused && !silent);
     if (ad || paused || silent) session.level = 0;
     caption.setVisible(liveCaptionsVisible && !ad);
@@ -635,7 +642,7 @@ globalThis.LT = globalThis.LT || {};
   }
 
   async function handleVideoChanged() {
-    const id = LT.YouTube.videoIdFromUrl();
+    const id = pageVideoId();
     if (id === currentVideoId) return;
     currentVideoId = id;
     currentMeta = null;
@@ -645,14 +652,15 @@ globalThis.LT = globalThis.LT || {};
     liveReview = null;
     liveReviewRevision++;
     stop('navigation'); // 同步作废待启动操作，不能在换视频处理中留下异步空档
-    videoSubs.onVideoChanged(id, settings); // 作废旧任务；有缓存会按设置自动加载
+    const urlId = LT.YouTube.videoIdFromUrl();
+    videoSubs.onVideoChanged(urlId, settings); // 作废旧任务；有缓存会按设置自动加载
     ensureMounted();
     if (!id) {
       pushStatus();
       return;
     }
-    const meta = await LT.YouTube.waitForMeta({ videoId: id, tries: 8 });
-    if (id !== currentVideoId || id !== LT.YouTube.videoIdFromUrl()) return;
+    const meta = await LT.YouTube.waitForMeta({ videoId: urlId, tries: 8 });
+    if (id !== currentVideoId || id !== pageVideoId()) return;
     currentMeta = meta;
     pushStatus();
     maybeAutoStart();
@@ -789,10 +797,11 @@ globalThis.LT = globalThis.LT || {};
   });
 
   LT.YouTube.onMetaPush((meta) => {
-    if (meta && meta.videoId === currentVideoId && meta.videoId === LT.YouTube.videoIdFromUrl()) {
+    const urlId = LT.YouTube.videoIdFromUrl();
+    if (meta && meta.videoId && (urlId ? meta.videoId === currentVideoId && meta.videoId === urlId : LT.YouTube.isWatchPage() && currentVideoId === pageVideoId())) {
       currentMeta = meta;
       pushStatus();
-      if (meta.videoId === LT.YouTube.videoIdFromUrl()) maybeAutoStart();
+      if (currentVideoId === pageVideoId()) maybeAutoStart();
     }
   });
 
@@ -911,6 +920,9 @@ globalThis.LT = globalThis.LT || {};
         error: session.error,
         audioMode: session.mode,
         level: session.level,
+        sentChunks: session.client?.chunksSent || 0,
+        queuedChunks: session.client?.queue?.length || 0,
+        droppedChunks: session.client?.droppedChunks || 0,
       },
       meta: currentMeta
         ? { videoId: currentMeta.videoId, title: currentMeta.title, isLive: currentMeta.isLive }

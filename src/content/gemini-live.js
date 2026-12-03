@@ -21,9 +21,7 @@ globalThis.LT = globalThis.LT || {};
 
   function toBase64(u8) {
     let s = '';
-    for (let i = 0; i < u8.length; i += 0x8000) {
-      s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
-    }
+    for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]);
     return btoa(s);
   }
 
@@ -250,14 +248,30 @@ globalThis.LT = globalThis.LT || {};
       while (this.queue.length > 0) {
         if (ws.bufferedAmount > MAX_BUFFERED) break;
         const chunk = this.queue.shift();
+        let payload;
         try {
-          ws.send(
+          payload =
             '{"realtimeInput":{"audio":{"data":"' +
-              toBase64(chunk) +
-              '","mimeType":"audio/pcm;rate=16000"}}}'
-          );
+            toBase64(chunk) +
+            '","mimeType":"audio/pcm;rate=16000"}}}';
+        } catch (err) {
+          this.droppedChunks++;
+          this.sendErrors = (this.sendErrors || 0) + 1;
+          if (this.sendErrors === 1 || this.sendErrors % 50 === 0) {
+            console.warn('[流译] Gemini 音频编码失败：', err);
+            this.listener.onDiagnostic?.('audio_encode_error', { message: String(err && err.message || err), count: this.sendErrors });
+          }
+          continue;
+        }
+        try {
+          ws.send(payload);
         } catch (err) {
           this.queue.unshift(chunk);
+          this.sendErrors = (this.sendErrors || 0) + 1;
+          if (this.sendErrors === 1 || this.sendErrors % 50 === 0) {
+            console.warn('[流译] Gemini 音频发送失败：', err);
+            this.listener.onDiagnostic?.('audio_send_error', { message: String(err && err.message || err), count: this.sendErrors });
+          }
           break;
         }
         this.sentRing.push(chunk);

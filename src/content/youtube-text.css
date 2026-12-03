@@ -15,8 +15,12 @@
   word-break: normal;
   text-align: start;
 }
-/* 网页主题由 YouTube 的 html[dark] 决定，独立于扩展弹窗主题。 */
-html[dark] .lt-yt-text, .text-style-preview[data-theme='dark'] .lt-yt-text {
+/* 网页主题由 YouTube 的 html[dark] 或手机版深色节点决定，独立于扩展弹窗主题。 */
+html[dark] .lt-yt-text,
+html[darker-dark-theme] .lt-yt-text,
+body[dark] .lt-yt-text,
+ytm-app[dark] .lt-yt-text,
+.text-style-preview[data-theme='dark'] .lt-yt-text {
   --lt-yt-action-color: #3ea6ff;
   --lt-yt-action-bg: rgba(62, 166, 255, 0.13);
   --lt-yt-action-hover: rgba(62, 166, 255, 0.22);
@@ -56,6 +60,11 @@ html[dark] .lt-yt-text, .text-style-preview[data-theme='dark'] .lt-yt-text {
 .lt-yt-text-actions [role='status'] { color: var(--lt-yt-secondary-color); font-size: 12px; }
 .lt-yt-text-actions [role='status']:empty { display: none; }
 .lt-yt-comment { display: block; margin: 6px 0 8px; color: var(--lt-yt-source-color, inherit); }
+/* 手机版 ytm-comment-renderer 为横向 flex，译文插在卡片下方并与正文左对齐 */
+ytm-comment-renderer + .lt-yt-comment { margin: -2px 16px 10px 64px; }
+ytm-item-section-renderer > .lt-yt-comment-toolbar,
+ytm-comment-section-renderer > .lt-yt-comment-toolbar,
+.engagement-panel-content > .lt-yt-comment-toolbar { margin: 8px 16px 6px; }
 .lt-yt-text-result {
   display: block;
   white-space: pre-wrap;

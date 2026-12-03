@@ -36,6 +36,18 @@ test('公开预览的整理输入与文字模型实际收到的 system/user 相�
   assert.equal(result.phrases.ゆに, 'YuNi');
 });
 
+test('背景整理 JSON 解析兼容代码块外附注花括号、尾随逗号与对象形式术语表', () => {
+  const LT = harness();
+  const fenced = '整理完成：\n```json\n{"background":"深夜新闻直播","terms":[{"source":"テレ朝","target":"朝日电视台",},],}\n```\n说明：未出现的字段已省略 {note}';
+  const r1 = LT.LiveContext.parse(fenced);
+  assert.equal(r1.background, '深夜新闻直播');
+  assert.equal(r1.phrases['テレ朝'], '朝日电视台');
+
+  const objTerms = '{"background":"杂谈直播","terms":{"ANN":"全日本新闻网"}}';
+  const r2 = LT.LiveContext.parse(objTerms);
+  assert.equal(r2.phrases.ANN, '全日本新闻网');
+});
+
 test('开播背景整理缓存：同视频跨刷新命中，超期自动失效，键不含明文凭据', async () => {
   const store = new Map();
   let now = 1_700_000_000_000;

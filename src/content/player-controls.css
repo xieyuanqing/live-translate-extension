@@ -271,3 +271,85 @@
   color: #fff;
   font-variant-numeric: tabular-nums;
 }
+
+/* 手机版 m.youtube.com 播放器内置触控按钮与浮层菜单（竖屏与全屏横屏均可操作） */
+.lt-player-controls--mobile {
+  position: absolute;
+  top: 46px;
+  right: 8px;
+  z-index: 2147483000;
+  display: inline-flex;
+  align-items: center;
+  touch-action: manipulation;
+  pointer-events: auto;
+}
+
+.lt-player-controls--mobile .lt-player-controls__button {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: rgba(15, 18, 24, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.32);
+  opacity: 0.42;
+  transition: opacity 0.2s ease, background-color 0.15s ease, transform 0.12s ease;
+}
+
+.lt-player-controls--mobile[data-overlay-visible='yes'] .lt-player-controls__button,
+.lt-player-controls--mobile[data-menu-open='yes'] .lt-player-controls__button {
+  opacity: 0.96;
+  background: rgba(20, 24, 32, 0.84);
+}
+
+.lt-player-controls--mobile[data-active='yes'] .lt-player-controls__button {
+  opacity: 0.78;
+  border-color: rgba(62, 166, 255, 0.65);
+}
+
+.lt-player-controls--mobile .lt-player-controls__button:active {
+  transform: scale(0.94);
+}
+
+.lt-player-controls--mobile .lt-player-controls__button svg {
+  width: 20px;
+  height: 20px;
+}
+
+.lt-player-controls--mobile[data-active='yes'] .lt-player-controls__button::after {
+  bottom: 3px;
+  left: 11px;
+  width: 12px;
+  height: 2px;
+  background: #3ea6ff;
+}
+
+.lt-player-controls--mobile .lt-player-menu {
+  position: fixed;
+  z-index: 2147483640;
+  bottom: auto;
+  padding: 12px;
+  border-radius: 14px;
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+}
+
+.lt-player-controls--mobile .lt-player-menu__row {
+  min-height: 40px;
+  padding: 6px 6px;
+}
+
+.lt-player-controls--mobile .lt-player-menu__primary {
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 16px;
+}
+
+.lt-player-controls--mobile .lt-player-menu__seg-btn,
+.lt-player-controls--mobile .lt-player-menu__step-btn,
+.lt-player-controls--mobile .lt-player-menu__step-val {
+  height: 30px;
+  min-width: 30px;
+  padding: 0 9px;
+  font-size: 12px;
+}

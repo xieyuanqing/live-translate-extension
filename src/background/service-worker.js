@@ -78,6 +78,27 @@ chrome.runtime.onConnect.addListener((port) => {
       await qwenCleanupOnStart;
       await clearStaleQwenRules();
       if (closed) return;
+      const attachQwenWebRequest = (wr) => {
+        const authValue = `Bearer ${msg.key}`;
+        const parsed = new URL(msg.url);
+        const targetHttps = msg.url.replace(/^wss:/, 'https:');
+        // Firefox/Gecko webRequest match pattern 不允许带 ? 查询串，先按路径通配再精确比对完整 URL。
+        const patterns = [
+          `wss://${parsed.host}${parsed.pathname}*`,
+          `https://${parsed.host}${parsed.pathname}*`,
+        ];
+        const listener = (details) => {
+          if (details.tabId !== tab.id || (details.url !== msg.url && details.url !== targetHttps)) return {};
+          const requestHeaders = (details.requestHeaders || []).filter((h) => {
+            const name = h.name.toLowerCase();
+            return name !== 'authorization' && name !== 'origin' && name !== 'referer';
+          });
+          requestHeaders.push({ name: 'Authorization', value: authValue });
+          return { requestHeaders };
+        };
+        wr.addListener(listener, { urls: patterns, types: ['websocket'], tabId: tab.id }, ['blocking', 'requestHeaders']);
+        webRequestListener = listener;
+      };
       const preferWebRequest = !chrome.offscreen && !!(globalThis.browser || chrome).webRequest?.onBeforeSendHeaders;
       if (!preferWebRequest && chrome.declarativeNetRequest?.updateSessionRules) {
         let id;
@@ -102,30 +123,12 @@ chrome.runtime.onConnect.addListener((port) => {
           qwenRules.delete(id);
           const wr = (globalThis.browser || chrome).webRequest?.onBeforeSendHeaders;
           if (!wr) throw dnrErr;
-          const authValue = `Bearer ${msg.key}`;
-          const targetHttps = msg.url.replace(/^wss:/, 'https:');
-          const listener = (details) => {
-            if (details.tabId !== tab.id || (details.url !== msg.url && details.url !== targetHttps)) return {};
-            const requestHeaders = (details.requestHeaders || []).filter((h) => h.name.toLowerCase() !== 'authorization');
-            requestHeaders.push({ name: 'Authorization', value: authValue });
-            return { requestHeaders };
-          };
-          wr.addListener(listener, { urls: [msg.url, targetHttps], types: ['websocket'], tabId: tab.id }, ['blocking', 'requestHeaders']);
-          webRequestListener = listener;
+          attachQwenWebRequest(wr);
         }
       } else {
         const wr = (globalThis.browser || chrome).webRequest?.onBeforeSendHeaders;
         if (!wr) throw new Error('当前浏览器不支持千问 WebSocket 请求头注入');
-        const authValue = `Bearer ${msg.key}`;
-        const targetHttps = msg.url.replace(/^wss:/, 'https:');
-        const listener = (details) => {
-          if (details.tabId !== tab.id || (details.url !== msg.url && details.url !== targetHttps)) return {};
-          const requestHeaders = (details.requestHeaders || []).filter((h) => h.name.toLowerCase() !== 'authorization');
-          requestHeaders.push({ name: 'Authorization', value: authValue });
-          return { requestHeaders };
-        };
-        wr.addListener(listener, { urls: [msg.url, targetHttps], types: ['websocket'], tabId: tab.id }, ['blocking', 'requestHeaders']);
-        webRequestListener = listener;
+        attachQwenWebRequest(wr);
       }
       if (closed) await release();
       else reply({ type: 'prepared' });
@@ -231,9 +234,14 @@ chrome.runtime.onConnect.addListener((port) => {
         method,
         headers: msg.headers || {},
         body: method === 'GET' || method === 'HEAD' ? undefined : msg.body,
+        referrerPolicy: 'no-referrer',
+        credentials: 'omit',
         signal: controller.signal,
       });
-      send({ type: 'head', status: res.status, ok: res.ok, retryAfter: res.headers.get('retry-after') || '' });
+      send({
+        type: 'head', status: res.status, ok: res.ok, retryAfter: res.headers.get('retry-after') || '',
+        encoding: res.headers.get('content-encoding') || '',
+      });
       if (res.body && typeof res.body.getReader === 'function') {
         const reader = res.body.getReader();
         const dec = new TextDecoder();

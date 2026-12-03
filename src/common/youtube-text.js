@@ -41,7 +41,7 @@ globalThis.LT = globalThis.LT || {};
 
   function sourceStyle(source) {
     // 新版 YouTube 的字色可能只设在 attributed-string 内层，外壳仍继承 body 黑色。
-    return getComputedStyle(source.querySelector?.('.yt-core-attributed-string') || source);
+    return getComputedStyle(source.querySelector?.('.yt-core-attributed-string, .ytAttributedStringHost') || source);
   }
 
   function applySourceColor(host, source) {
@@ -109,10 +109,29 @@ globalThis.LT = globalThis.LT || {};
 
   function parseComments(text, entries, kind = '评论') {
     const raw = String(text || '');
+    const candidates = [];
+    const fenceRe = /```(?:json)?\s*([\s\S]*?)```/gi;
+    let m;
+    while ((m = fenceRe.exec(raw))) {
+      const inner = m[1];
+      const a = inner.indexOf('{');
+      const b = inner.lastIndexOf('}');
+      if (a >= 0 && b > a) candidates.push(inner.slice(a, b + 1));
+    }
     const first = raw.indexOf('{');
     const last = raw.lastIndexOf('}');
-    if (first < 0 || last <= first) throw new Error(`${kind}模型没有返回完整 JSON，请重试`);
-    const value = JSON.parse(raw.slice(first, last + 1));
+    if (first >= 0 && last > first) candidates.push(raw.slice(first, last + 1));
+    if (!candidates.length) throw new Error(`${kind}模型没有返回完整 JSON，请重试`);
+    let value;
+    let lastErr;
+    for (const slice of candidates) {
+      try { value = JSON.parse(slice); break; }
+      catch (err) {
+        try { value = JSON.parse(slice.replace(/,\s*([}\]])/g, '$1')); break; }
+        catch (_) { lastErr = err; }
+      }
+    }
+    if (!value) throw lastErr || new Error(`${kind}模型没有返回完整 JSON，请重试`);
     if (!Array.isArray(value.translations)) throw new Error(`${kind}译文格式不完整，请重试`);
     const expected = new Set(entries.map(item => item.id));
     const result = new Map();

@@ -55,8 +55,8 @@
 
     const valid = candidates.filter((r) => r && r.videoDetails);
     if (wantId) {
-      const exact = valid.find((r) => r.videoDetails.videoId === wantId);
-      if (exact) return exact;
+      // URL 已明确指向新视频时，宁可返回 null 等播放器更新，也绝不拿旧视频元数据串台。
+      return valid.find((r) => r.videoDetails.videoId === wantId) || null;
     }
     return valid[0] || null;
   }
@@ -315,7 +315,14 @@
     const u = new URL(baseUrl, location.href);
     u.searchParams.set('fmt', 'json3');
     u.searchParams.delete('tlang');
-    const fixed = { c: 'WEB', cplayer: 'UNIPLAYER', xorb: '2', xobt: '3', xovt: '3' };
+    let clientName = 'WEB';
+    try {
+      const cfgName = window.ytcfg && typeof window.ytcfg.get === 'function' ? window.ytcfg.get('INNERTUBE_CLIENT_NAME') : '';
+      if (typeof cfgName === 'string' && cfgName) clientName = cfgName;
+    } catch (_) {
+      /* 忽略 */
+    }
+    const fixed = { c: clientName, cplayer: 'UNIPLAYER', xorb: '2', xobt: '3', xovt: '3' };
     for (const k of Object.keys(fixed)) u.searchParams.set(k, fixed[k]);
     try {
       const device = window.ytcfg && typeof window.ytcfg.get === 'function' ? window.ytcfg.get('DEVICE') : '';
@@ -360,9 +367,19 @@
 
   // ---------- 触发播放器加载字幕 ----------
 
+  function findCcButton() {
+    return (
+      document.querySelector('.ytp-subtitles-button') ||
+      document.querySelector('.ytm-closed-captioning-button') ||
+      document.querySelector('#player-control-overlay button[aria-label*="caption" i]') ||
+      document.querySelector('#player-control-overlay button[aria-label*="字幕"]') ||
+      null
+    );
+  }
+
   /** CC 开关状态：优先看播放器按钮，其次问播放器；都拿不到返回 null。 */
   function ccState() {
-    const button = document.querySelector('.ytp-subtitles-button');
+    const button = findCcButton();
     if (button) {
       const v = button.getAttribute('aria-pressed');
       if (v === 'true' || v === 'false') return v === 'true';
@@ -381,7 +398,7 @@
     let style = null;
     try {
       style = document.createElement('style');
-      style.textContent = '.ytp-caption-window-container{visibility:hidden!important}';
+      style.textContent = '.ytp-caption-window-container,.caption-window{visibility:hidden!important}';
       (document.head || document.documentElement).appendChild(style);
     } catch (_) {
       style = null;
@@ -402,7 +419,7 @@
     const p = player();
     let button = null;
     try {
-      button = document.querySelector('.ytp-subtitles-button');
+      button = findCcButton();
     } catch (_) {
       button = null;
     }

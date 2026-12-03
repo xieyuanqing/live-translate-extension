@@ -12,6 +12,7 @@
   let contextRevision = -1;
   let contextTabVideoId = '';
   let contextLoading = false;
+  let contextRetryForce = false;
   let textStatus = null;
   let chatPreparing = false;
   let chatPrepareController = null;
@@ -282,7 +283,7 @@
     $('restart').disabled = busy;
     $('contextBox').classList.toggle('hidden', !status?.onWatchPage);
     $('previewContext').disabled = busy || running || !!status?.previewBusy;
-    if (status?.previewBusy) $('contextState').textContent = '正在整理背景与术语…';
+    if (status?.previewBusy) $('contextState').textContent = `正在整理背景与术语…${describeNetTrace(status.netTrace)}`;
 
     $('stConn').textContent = status?.error || CONN_LABEL[status?.conn || ''] || status.conn;
     $('stConn').style.color = status?.error ? 'var(--err)' : '';
@@ -291,7 +292,7 @@
     $('stContext').textContent = status?.contextStatus === 'generated'
       ? `${qwen ? '词表' : 'AI 背景'} · ${status.generatedTerms || 0} 组术语`
       : status?.phase === 'starting' ? '准备中…'
-      : status?.contextStatus === 'error' ? '整理失败'
+      : status?.contextStatus === 'error' ? (status.contextError ? `整理失败：${status.contextError}` : '整理失败')
       : qwen ? '无自动词表' : '基础规则';
     $('stTime').textContent = fmtTime(status?.elapsedMs);
     $('level').style.width = `${running ? status.level : 0}%`;
@@ -512,12 +513,32 @@
   $('homeOpenText').addEventListener('click', openOptionsHash('text'));
   $('homeOpenSpeech').addEventListener('click', openOptionsHash('speech'));
 
+  /** 预览卡住时把链路阶段显示出来：问题在扩展后台、网关压缩还是模型，一眼能区分。 */
+  function describeNetTrace(t) {
+    if (!t || !t.phase) return '';
+    const enc = t.encoding ? (t.encoding === 'identity' ? '未压缩' : `${t.encoding} 压缩`) : '';
+    const labels = {
+      'relay-open': '已连上扩展后台',
+      'relay-sent': '请求已发出，等网关响应',
+      'direct-sent': '页面直连已发出，等网关响应',
+      head: `已收到响应头${t.status ? ` HTTP ${t.status}` : ''}${enc ? ` · ${enc}` : ''}，等首块内容`,
+      chunk: `正在接收内容${enc ? ` · ${enc}` : ''}`,
+      end: '已收完响应，正在解析',
+      error: `后台转发失败${t.message ? `：${t.message}` : ''}`,
+      'direct-error': `页面直连失败${t.message ? `：${t.message}` : ''}`,
+      disconnect: '扩展后台连接中断',
+    };
+    const parts = [labels[t.phase] || t.phase];
+    if (t.ageMs) parts.push(`${Math.round(t.ageMs / 1000)} 秒`);
+    return `（${parts.join(' · ')}）`;
+  }
+
   function renderContext() {
     const r = contextReview;
     $('contextContent').classList.toggle('hidden', !r);
     $('copyContext').disabled = !r;
     if (!r) {
-      $('contextState').textContent = status?.previewBusy ? '正在整理背景与术语…' : '';
+      $('contextState').textContent = status?.previewBusy ? `正在整理背景与术语…${describeNetTrace(status.netTrace)}` : '';
       return;
     }
     const labels = { generated: '已生成背景和术语', disabled: '开播整理已关闭', no_metadata: '没有启用或读到页面资料', unavailable: '文字模型配置不完整，未生成', error: '整理失败，使用基础配置' };
@@ -537,7 +558,11 @@
   }
 
   async function refreshContext(force = false) {
-    if (!status || contextLoading) return;
+    if (!status) return;
+    if (contextLoading) {
+      if (force) contextRetryForce = true;
+      return;
+    }
     if (!force && contextRevision === status.liveReviewRevision && contextTabVideoId === status.videoId) return;
     contextLoading = true;
     const videoId = status.videoId;
@@ -549,7 +574,13 @@
       contextRevision = revision;
       contextTabVideoId = videoId;
       renderContext();
-    } finally { contextLoading = false; }
+    } finally {
+      contextLoading = false;
+      if (contextRetryForce) {
+        contextRetryForce = false;
+        refreshContext(true);
+      }
+    }
   }
 
   $('contextBox').addEventListener('toggle', () => { if ($('contextBox').open) refreshContext(true); });
@@ -561,10 +592,36 @@
     try {
       await settingsSave;
       await send(LT.MSG.SET_TEMP_CONTEXT, $('tempContext').value);
+      const prevRev = status?.liveReviewRevision ?? -1;
       const result = await send(LT.MSG.PREVIEW_LIVE_CONTEXT);
-      if (!result?.ok) throw new Error(result?.error || '页面没有响应，请刷新 YouTube 后重试');
-      await refresh();
-      await refreshContext(true);
+      if (result?.ok) {
+        if (result.review) {
+          contextReview = result.review;
+          renderContext();
+        }
+        await refresh();
+        await refreshContext(true);
+        return;
+      }
+      if (result && result.ok === false) {
+        throw new Error(result.error || '预览失败');
+      }
+      // 慢模型等待期间若浏览器提前关闭一次性消息通道，页面后台可能仍在整理：继续轮询直到落盘。
+      const deadline = Date.now() + 130000;
+      let latest = await send(LT.MSG.QUERY_STATUS);
+      while (latest?.previewBusy && Date.now() < deadline) {
+        status = latest;
+        renderStatus();
+        await new Promise((r) => setTimeout(r, 600));
+        latest = await send(LT.MSG.QUERY_STATUS);
+      }
+      if (latest && latest.liveReviewRevision !== prevRev) {
+        status = latest;
+        renderStatus();
+        await refreshContext(true);
+        return;
+      }
+      throw new Error('页面没有响应，请刷新 YouTube 后重试');
     } catch (err) { $('contextState').textContent = err.message || '生成失败'; }
     finally { busy = false; renderStatus(); }
   });

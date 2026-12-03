@@ -5,15 +5,56 @@
   const COMMENT_TIMEOUT_MS = 60000;
   const AUTO_DELAY_MS = 260;
   const commentBox = () => document.querySelector('#comments')
+    || document.querySelector('ytm-engagement-panel-section-list-renderer[target-id="engagement-panel-comments-section"] .engagement-panel-content')
+    || document.querySelector('ytm-engagement-panel-section-list-renderer[target-id="engagement-panel-comments-section"]')
     || document.querySelector('ytm-comment-section-renderer')
-    || document.querySelector('ytm-item-section-renderer[section-identifier="comment-item-section"]')
-    || document.querySelector('ytm-engagement-panel-section-list-renderer');
+    || document.querySelector('ytm-item-section-renderer[section-identifier="comment-item-section"]');
   const sources = () => {
     const desktop = [...document.querySelectorAll('#comments #content-text')];
-    const list = desktop.length
-      ? desktop
-      : [...document.querySelectorAll('ytm-comment-renderer .comment-text, ytm-comment-renderer .comment-content')];
-    return list.filter(node => !node.closest('.lt-yt-text'));
+    if (desktop.length) return desktop.filter(node => !node.closest('.lt-yt-text'));
+    const mobileSelectors = [
+      'ytm-comment-renderer p.YtmCommentRendererText',
+      'ytm-comment-renderer .YtmCommentRendererText',
+      'ytm-comment-view-model .comment-text',
+      'ytm-comment-view-model .comment-content',
+      'ytm-comment-view-model .ytm-comment-text',
+      'ytm-comment-view-model ytm-expandable-text-renderer',
+      'comment-view-model #content-text',
+      'comment-view-model .comment-text',
+      'ytm-comment-renderer .comment-text',
+      'ytm-comment-renderer .comment-content',
+      'ytm-comment-thread-renderer .comment-text',
+    ];
+    const seen = new Set();
+    const raw = [];
+    for (const sel of mobileSelectors) {
+      for (const node of document.querySelectorAll(sel)) {
+        if (seen.has(node) || node.closest('.lt-yt-text')) continue;
+        seen.add(node);
+        raw.push(node);
+      }
+    }
+    // 兜底：新版手机评论组件若改类名，按评论卡片内非头部/非操作区的富文本正文节点定位
+    if (!raw.length) {
+      const box = commentBox();
+      const cards = box ? [...box.querySelectorAll('ytm-comment-view-model, comment-view-model, ytm-comment-renderer, ytm-comment-thread-renderer')] : [];
+      for (const card of cards) {
+        const bodies = [...card.querySelectorAll('.yt-core-attributed-string, .ytAttributedStringHost')].filter((el) => {
+          if (seen.has(el) || el.closest('.lt-yt-text, .YtmCommentRendererHeader, .YtmCommentRendererTitle, .YtmCommentRendererActions, [class*="header"], [class*="Header"], [class*="author"], [class*="metadata"], [class*="toolbar"], [class*="action"], [class*="Action"], [class*="replies"], ytm-comment-action-buttons-renderer, comment-engagement-bar')) {
+            return false;
+          }
+          const txt = currentText(el);
+          return txt.length > 0 && !/^@\S+$/.test(txt) && !/^\d[\d.,KMB]*$/.test(txt);
+        });
+        const best = bodies[0];
+        if (best) {
+          seen.add(best);
+          raw.push(best);
+        }
+      }
+    }
+    // 同一评论的嵌套选择器去重，保留更贴近正文文字的那一层
+    return raw.filter(node => !raw.some(other => other !== node && node.contains(other)));
   };
   let settings = LT.DEFAULTS;
   let settingsRevision = 0;
@@ -131,8 +172,8 @@
     translated.hidden = true;
     actions.append(button, toggle, state);
     host.append(translated, actions);
-    // YouTube 会限制 #expander 的高度，译文必须在它外面，否则长评论/回复会裁掉译文。
-    const anchor = source.closest('ytd-text-inline-expander, ytd-expander, #expander, .comment-expandable-metadata') || source;
+    // YouTube 会限制 #expander 或手机折叠容器的高度；新版手机评论 ytm-comment-renderer 为横向 flex 且正文在 button 内，译文插在卡片下方。
+    const anchor = source.closest('ytd-text-inline-expander, ytd-expander, #expander, ytm-comment-renderer, ytm-expandable-video-description-body-renderer, .comment-expandable-metadata, .comment-text, .comment-content') || source;
     anchor.after(host);
     entry = {
       source, host, button, toggle, state, result: translated, original,
@@ -241,7 +282,11 @@
 
   function parentText(entry) {
     const thread = entry.source.closest('ytd-comment-thread-renderer, ytm-comment-thread-renderer');
-    const first = thread?.querySelector('#content-text') || thread?.querySelector('.comment-text') || thread?.querySelector('.comment-content');
+    const first = thread?.querySelector('#content-text')
+      || thread?.querySelector('ytm-comment-renderer p.YtmCommentRendererText')
+      || thread?.querySelector('ytm-comment-view-model .comment-content .yt-core-attributed-string')
+      || thread?.querySelector('.comment-text')
+      || thread?.querySelector('.comment-content');
     return first && first !== entry.source ? currentText(first).slice(0, 3000) : '';
   }
 
@@ -444,6 +489,7 @@
   const themeObserver = new MutationObserver(scheduleScan);
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['dark', 'class', 'style'] });
   window.addEventListener('scroll', scheduleAuto, { passive: true });
+  document.addEventListener?.('scroll', scheduleAuto, { passive: true, capture: true });
   window.addEventListener('resize', scheduleAuto, { passive: true });
   LT.YouTube.onNavigate(navigate);
   videoId = LT.YouTube.videoIdFromUrl();
@@ -451,6 +497,7 @@
   window.addEventListener('pagehide', () => {
     observer.disconnect();
     themeObserver.disconnect();
+    document.removeEventListener?.('scroll', scheduleAuto, { capture: true });
     clearTimeout(scanTimer);
     clearTimeout(autoTimer);
     reset();
