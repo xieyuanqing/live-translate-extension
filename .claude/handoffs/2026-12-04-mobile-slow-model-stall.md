@@ -1,4 +1,4 @@
-# 移动端慢模型背景整理卡死（2026-12-04 存档 · 未解决）
+# 移动端慢模型背景整理卡死（2026-12-05 跟进修复 · 13s 实测通过）
 
 ## 结论先说
 
@@ -38,6 +38,13 @@
 
 - `MainActivity.kt`：通过 `GeckoRuntimeSettings.Builder().configFilePath(...)` 写入 `gecko-config.txt`，把 `network.http.accept-encoding.secure` 设为 `gzip, deflate, br`（去掉 zstd），期望网关改回 gzip。
 - 用户实测：**仍然卡住**。但因没读到面板括号内容，无法判断偏好是否被采纳（如果生效，面板的编码会显示 gzip/br）。
+
+## 2026-12-05 跟进修复（待真机确认）
+
+- 核查发现此前 `MainActivity.kt` 写入的 `gecko-config.txt` 使用了 `key="value"` 格式而非 GeckoView 要求的 YAML（`prefs:` 映射），因此禁 `zstd` 偏好此前并未生效；已修正为 `gecko-config.yaml`。
+- 开播背景整理（`live-context.js` → `TextModel.translate`）改为非流式请求（`stream: false` / `:generateContent`，Anthropic 非流式 `max_tokens` 设为 `16384` 以满足 `<= 21333` 限制），彻底避开 SSE 与增量流式压缩分块；超时报错保留最后 `LT.Net.trace()` 阶段与编码，`starting` 阶段同样透出 `netTrace`。
+- 同步加入直播连接状态消抖（`main.js`）：首次握手 1.2s 内、运行中轮换与 2.2s 内瞬时自愈重连不再闪黄色过渡标或重复弹出「翻译中」。
+- 用户真机实测：约 13 秒思考耗时的慢模型开播整理已正常跑通（当时上游负载较低未超 15 秒，暂按已解决收尾）。若后续高峰期出现更长等待超时，报错文案会直接带出具体卡住阶段，届时如有需要可切 Android 原生 `HttpURLConnection` 转发。
 
 ## 其他状态
 

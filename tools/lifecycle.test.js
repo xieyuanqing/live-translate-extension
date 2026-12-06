@@ -14,13 +14,14 @@ const deferred = () => {
 };
 const flush = async () => { for (let i = 0; i < 15; i++) await Promise.resolve(); };
 
-async function sessionHarness({ realSettings = false, storage = null } = {}) {
+async function sessionHarness({ realSettings = false, storage = null, fakeTimers = null } = {}) {
   const video = { paused: false, muted: false, volume: 1 };
   const player = {};
   const clients = [], taps = [], statuses = [], subStarts = [], logs = [];
   let messageHandler, navigate;
   let videoId = 'video-A';
   const ctx = vm.createContext({ console: quiet, Date, setInterval() {},
+    ...(fakeTimers ? { setTimeout: fakeTimers.setTimeout, clearTimeout: fakeTimers.clearTimeout } : {}),
     window: { addEventListener() {} },
     chrome: {
       ...(storage ? { storage } : {}),
@@ -523,6 +524,62 @@ test('正常轮换关闭旧连接并保留轮换提示', () => {
   h.client.stop();
 });
 
+test('Gemini 直播默认升级为 gemini-4-live-translate 与 TEXT 模态并自动迁移旧配置', () => {
+  const sockets = [];
+  class Socket {
+    static OPEN = 1;
+    constructor(url) { this.url = url; this.readyState = 0; this.bufferedAmount = 0; this.sent = []; sockets.push(this); }
+    send(x) { this.sent.push(x); }
+    close(code) { this.readyState = 3; this.onclose?.({ code }); }
+  }
+  const ctx = vm.createContext({
+    console: quiet,
+    WebSocket: Socket,
+    TextDecoder,
+    btoa: x => Buffer.from(x, 'binary').toString('base64'),
+    setTimeout: () => 1,
+    clearTimeout() {},
+    setInterval: () => 1,
+    clearInterval() {},
+  });
+  for (const f of ['src/common/constants.js', 'src/common/settings.js', 'src/content/gemini-live.js']) load(ctx, f);
+
+  assert.equal(ctx.LT.MODEL, 'models/gemini-4-live-translate');
+  const normalized = ctx.LT.Settings.normalize({
+    providerSchema: 3,
+    liveProviderId: 'p-live-gemini',
+    providers: [
+      { id: 'p-default', kind: 'text', preset: 'custom', apiType: 'openai', apiKey: 't' },
+      { id: 'p-live-gemini', kind: 'live', preset: 'gemini-live', model: 'models/gemini-3.5-live-translate-preview', apiKey: 'k' },
+      { id: 'p-speech-microsoft', kind: 'speech', preset: 'microsoft-tts' },
+    ],
+  });
+  assert.equal(normalized.providers.find(p => p.id === 'p-live-gemini').model, 'models/gemini-4-live-translate');
+
+  const client = new ctx.LT.GeminiLiveClient({
+    keyProvider: () => 'k',
+    baseUrl: ctx.LT.DEFAULT_BASE_URL,
+    prompt: 'keep terms',
+    targetLang: 'zh',
+    echoTargetLanguage: true,
+    rotateAfterMs: 505000,
+    listener: { onState() {}, onInputText() {}, onOutputText() {} },
+  });
+  client.start();
+  sockets[0].readyState = 1;
+  sockets[0].onopen();
+  const payload = JSON.parse(sockets[0].sent[0]);
+  assert.equal(payload.setup.model, 'models/gemini-4-live-translate');
+  assert.deepEqual(payload.setup.generationConfig.responseModalities, ['TEXT']);
+  assert.deepEqual(payload.setup.generationConfig.translationConfig, { targetLanguageCode: 'zh', echoTargetLanguage: true });
+  assert.deepEqual(payload.setup.inputAudioTranscription, {});
+  assert.deepEqual(payload.setup.outputAudioTranscription, {});
+  assert.equal(payload.setup.generationConfig.inputAudioTranscription, undefined);
+  assert.equal(payload.setup.generationConfig.outputAudioTranscription, undefined);
+  assert.equal(payload.setup.systemInstruction.parts[0].text, 'keep terms');
+  client.stop();
+});
+
 test('异常断线仍保留最近音频回填', () => {
   const h = socketHarness();
   h.client.feedChunk(new Uint8Array([1, 2]));
@@ -534,4 +591,59 @@ test('异常断线仍保留最近音频回填', () => {
   assert.equal(h.client.queue.length, 0);
   assert.equal(h.sockets[1].sent.length, 2);
   h.client.stop();
+});
+
+test('连接状态显示消抖：快速握手、计划轮换与瞬时重连不闪黄标，长断线准时提示并恢复', async () => {
+  let now = 0, seq = 0;
+  const timers = new Map(), shown = [];
+  const advance = (ms) => {
+    const end = now + ms;
+    while (true) {
+      const due = [...timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!due) break;
+      timers.delete(due[0]); now = due[1].at; due[1].fn();
+    }
+    now = end;
+  };
+  const h = await sessionHarness({
+    fakeTimers: {
+      setTimeout: (fn, ms) => { const id = ++seq; timers.set(id, { at: now + ms, fn }); return id; },
+      clearTimeout: (id) => timers.delete(id),
+    },
+  });
+  h.LT.CaptionLayer.prototype.setStatus = (text, kind) => { if (text) shown.push(`${kind}:${text}`); };
+  const origStart = h.LT.GeminiLiveClient.prototype.start;
+  h.LT.GeminiLiveClient.prototype.start = function () {
+    origStart.call(this);
+    this.opts.listener.onState('connecting');
+  };
+  await h.LT.debug.start('test');
+
+  // 1) 开播 400ms 握手就绪：不闪「连接中…」，直接出「翻译中」
+  advance(400);
+  h.clients[0].opts.listener.onState('ready');
+  assert.deepEqual(shown, ['ok:流译：翻译中']);
+
+  // 2) 运行中轮换（rotating -> 500ms ready）与瞬时重连（reconnecting -> 1400ms ready）：全程无感不弹窗
+  shown.length = 0;
+  h.clients[0].opts.listener.onState('rotating');
+  advance(500);
+  h.clients[0].opts.listener.onState('ready');
+  h.clients[0].opts.listener.onState('reconnecting');
+  advance(1000);
+  h.clients[0].opts.listener.onState('reconnecting');
+  advance(400);
+  h.clients[0].opts.listener.onState('ready');
+  assert.deepEqual(shown, []);
+  assert.equal(h.LT.debug.session.conn, 'ready');
+
+  // 3) 真正断线超过 2.2s：准时亮出「重连中…」，恢复后亮出「翻译中」
+  h.clients[0].opts.listener.onState('reconnecting');
+  advance(1000);
+  h.clients[0].opts.listener.onState('reconnecting');
+  advance(1300);
+  assert.deepEqual(shown, ['warn:流译：重连中…']);
+  assert.equal(h.LT.debug.session.conn, 'reconnecting');
+  h.clients[0].opts.listener.onState('ready');
+  assert.deepEqual(shown, ['warn:流译：重连中…', 'ok:流译：翻译中']);
 });

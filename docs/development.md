@@ -107,9 +107,9 @@ The following structure matches the existing implementation and earlier project 
 ```json
 {
   "setup": {
-    "model": "models/gemini-3.5-live-translate-preview",
+    "model": "models/gemini-4-live-translate",
     "generationConfig": {
-      "responseModalities": ["AUDIO"],
+      "responseModalities": ["TEXT"],
       "translationConfig": {
         "targetLanguageCode": "zh",
         "echoTargetLanguage": true
@@ -124,9 +124,9 @@ The following structure matches the existing implementation and earlier project 
 }
 ```
 
-The transcription fields are at setup level; `translationConfig` is inside `generationConfig`. Earlier project tests found these positions significant. `systemInstruction` in this translation mode is an experimental dependency based on observed behavior; do not promise strict instruction following or permanent support.
+The transcription fields are at setup level; `translationConfig` is inside `generationConfig`. Earlier project tests found these positions significant. `gemini-4-live-translate` officially supports `systemInstruction` at session setup for terminology and tone guidance. Setting `responseModalities` to `["TEXT"]` (receiving streaming `outputTranscription` with zero downlink audio) is an empirically verified choice not shown in official examples (`["AUDIO"]`); revert to `["AUDIO"]` if upstream narrows modality support.
 
-Audio chunks use `realtimeInput.audio`, a base64 payload, and MIME type `audio/pcm;rate=16000`. The extension reads transcription text and ignores generated audio.
+Audio chunks use `realtimeInput.audio`, a base64 payload, and MIME type `audio/pcm;rate=16000`. The extension reads `outputTranscription` text and ignores any generated audio chunks.
 
 The optional Qwen 3.8 mode connects to `wss://<workspace>.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime?model=qwen3.8-livetranslate-flash-realtime` (or the corresponding Singapore workspace). Its `session.update` asks for text output and passes the target language plus optional `translation.corpus.phrases`; audio uses `input_audio_buffer.append` with base64 PCM16 at 16 kHz. It emits input-transcription and `response.text` events. Qwen's current live protocol does not take a free-form `systemInstruction`, so scene text and the generated background cannot be applied there; only generated terminology pairs are sent.
 

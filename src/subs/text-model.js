@@ -69,7 +69,7 @@ globalThis.LT = globalThis.LT || {};
     return { ...headers, ...config.headers };
   }
 
-  function buildRequest(config, system, user) {
+  function buildRequest(config, system, user, stream = true) {
     if (config.apiType === 'openai') {
       return {
         url: `${config.baseUrl}/chat/completions`,
@@ -80,27 +80,28 @@ globalThis.LT = globalThis.LT || {};
             { role: 'system', content: system },
             { role: 'user', content: user },
           ],
-          stream: true,
+          stream: !!stream,
           temperature: 0.4,
         }),
       };
     }
     if (config.apiType === 'anthropic') {
-      // 较新的 Claude 模型拒绝非默认采样参数，这里不传 temperature；max_tokens 为 Anthropic 协议必填。
+      // 较新的 Claude 模型拒绝非默认采样参数；非流式下 Anthropic SDK 限制 max_tokens <= 21333。
       return {
         url: `${config.baseUrl}/v1/messages`,
         headers: requestHeaders(config, true),
         body: JSON.stringify({
           model: config.model,
-          max_tokens: 32768,
+          max_tokens: stream ? 32768 : 16384,
           system,
           messages: [{ role: 'user', content: user }],
-          stream: true,
+          stream: !!stream,
         }),
       };
     }
+    const action = stream ? 'streamGenerateContent?alt=sse' : 'generateContent';
     return {
-      url: `${config.baseUrl}/v1beta/models/${encodeURIComponent(config.model)}:streamGenerateContent?alt=sse`,
+      url: `${config.baseUrl}/v1beta/models/${encodeURIComponent(config.model)}:${action}`,
       headers: requestHeaders(config, true),
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
@@ -127,7 +128,7 @@ globalThis.LT = globalThis.LT || {};
         // 流式只取 text_delta，跳过思考块；非流式响应是一整个 message 对象。
         if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'text_delta') text += ev.delta.text || '';
         else if (ev.type === 'message_delta' && ev.delta && ev.delta.stop_reason) finishReason = ev.delta.stop_reason;
-        else if (ev.type === 'message' && Array.isArray(ev.content)) {
+        else if ((ev.type === 'message' || !ev.type) && Array.isArray(ev.content)) {
           for (const block of ev.content) if (block && block.type === 'text') text += block.text || '';
           if (ev.stop_reason) finishReason = ev.stop_reason;
         } else if (ev.type === 'error') error = (ev.error && (ev.error.message || ev.error.type)) || '流式响应中断';
@@ -180,13 +181,14 @@ globalThis.LT = globalThis.LT || {};
   }
 
   /**
-   * @param {{config:object, system:string, user:string, signal?:AbortSignal, timeoutMs?:number, onText?:(partial:string)=>void}} args
+   * @param {{config:object, system:string, user:string, signal?:AbortSignal, timeoutMs?:number, onText?:(partial:string)=>void, stream?:boolean}} args
    * @returns {Promise<{text:string, finishReason:string, via:string}>}
    */
-  async function translate({ config, system, user, signal, timeoutMs, onText }) {
+  async function translate({ config, system, user, signal, timeoutMs, onText, stream = true }) {
     checkConfig(config);
     if (!config.model) throw new RequestError('未填写文字模型名，请在扩展设置里填写', { fatal: true });
-    const req = buildRequest(config, system, user);
+    const useStream = typeof onText === 'function' ? true : !!stream;
+    const req = buildRequest(config, system, user, useStream);
     let lastLength = 0;
     const onChunk = typeof onText === 'function' ? (raw) => {
       const partial = collect(config.apiType, LT.Net.parseSse(raw));

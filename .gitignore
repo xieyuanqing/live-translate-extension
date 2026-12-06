@@ -15,6 +15,9 @@ Thumbs.db
 # 导出的直播日志可能包含私人背景和文本，仅留在本地
 liuyi-live-log-*.json
 
+# 导出的扩展设置备份可能包含 API Key，仅留在本地
+liuyi-settings-*.json
+
 # VPS 转写后端运行配置与缓存（含 API Key / 令牌，绝不入库）
 vps-asr-server/config.json
 vps-asr-server/cache/

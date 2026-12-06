@@ -2,7 +2,7 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
-Live streams: translate YouTube live audio into captions inside the player with Gemini 3.5 or Qwen 3.8 LiveTranslate, while the original audio keeps playing.
+Live streams: translate YouTube live audio into captions inside the player with Gemini 4 or Qwen 3.8 LiveTranslate, while the original audio keeps playing.
 Videos and replays: read the video's own YouTube caption track, translate the whole video with a text model, cache the result locally, and start watching as soon as the part around the current position is ready.
 Optional chat translation uses Chrome's local Translator API by default, or a configured text model if selected. Comments and expanded replies can be translated on demand with their independently selected text interface.
 Selected text can also be translated from the right-click menu or read aloud in Japanese/English with Microsoft Neural voices or Gemini TTS.
@@ -119,7 +119,7 @@ Fetch or manually add model IDs in the provider editor. Under **功能分配**, 
 
 **自定义请求头** accepts name/value rows, such as `X-Api-Key`, `Authorization` or `X-Tenant`. They apply to text-model discovery, tests, background generation, whole-video captions, chat, comments and selected-text translation, including background relay. Names are case-insensitive and custom values override matching default headers; header-only authentication is supported. Live WebSocket and speech credentials use their own configurations. Chat defaults to Chrome's local translator but can use a configured text API. See [provider addresses and behavior](docs/interface-presets.md).
 
-Live streams use `gemini-3.5-live-translate-preview` by default or `qwen3.8-livetranslate-flash-realtime` when selected. Model availability and API charges depend on your provider account. The background generator uses its independently selected text model once per live start. Its deadline defaults to 60 seconds and can be set to 30, 60, or 120 seconds in **实时翻译 → AI 整理**, covering connection, model waiting, and the complete answer; a matching pre-start preview is reused without another request. Failure falls back to the basic Gemini prompt or Qwen without generated terms. Installing this extension does not include API credits.
+Live streams use `gemini-4-live-translate` by default or `qwen3.8-livetranslate-flash-realtime` when selected. Model availability and API charges depend on your provider account. The background generator uses its independently selected text model once per live start. Its deadline defaults to 60 seconds and can be set to 30, 60, or 120 seconds in **实时翻译 → AI 整理**, covering connection, model waiting, and the complete answer; a matching pre-start preview is reused without another request. Failure falls back to the basic Gemini prompt or Qwen without generated terms. Installing this extension does not include API credits.
 
 ## Everyday controls
 
@@ -202,7 +202,7 @@ The implementation rotates Gemini connections every 505 seconds by default and Q
 - Generated background and terminology are hypotheses based on metadata, not verified speech recognition. In earlier short samples, generated prompts did not consistently improve accuracy. Qwen's live API accepts terminology pairs but not a free-form system prompt; repeated speech has also triggered a server-side interruption in an experiment.
 - Whole-video subtitles start from YouTube's caption track. Words that the auto captions already misheard can only be guessed from context during translation, not reliably corrected.
 - Reading caption tracks relies on undocumented YouTube endpoints and player behavior; server-side changes can break it.
-- The current preview-model setup includes `systemInstruction` behavior observed in project testing. Treat it as an experimental dependency; future service changes may affect it.
+- `gemini-4-live-translate` officially supports `systemInstruction` at session setup, while the extension's `responseModalities: ["TEXT"]` setting is an empirically verified text-only choice (official examples use `["AUDIO"]`) and future upstream changes may affect it.
 - Context prompts are best-effort guidance, not a guarantee that a model will ignore all instructions embedded in source material.
 - A long live-stream soak test across rotations, and an end-to-end browser test of whole-video subtitles with a real model, are still outstanding.
 

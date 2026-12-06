@@ -226,3 +226,28 @@ test('统一配置的无凭据备份移除每类全部Key，导入按id保留本
   assert.equal(full.settings.providers.find(p => p.preset === 'gemini-live').apiKey, 'first-live-key,second-live-key');
   assert.equal('apiKeys' in full.settings, false);
 });
+
+test('非流式请求按协议切换端点与字段，Anthropic 输出上限不超过非流式阈值并跳过思考块', async () => {
+  for (const apiType of ['openai', 'gemini', 'anthropic']) {
+    const h = harness(apiType);
+    const config = h.config();
+    const req = h.LT.TextModel.buildRequest(config, 'sys', 'usr', false);
+    const body = JSON.parse(req.body);
+    if (apiType === 'gemini') {
+      assert.match(req.url, /:generateContent$/);
+    } else {
+      assert.equal(body.stream, false);
+      if (apiType === 'anthropic') assert.ok(body.max_tokens <= 21333);
+    }
+    const out = await h.LT.TextModel.translate({ config, system: 'sys', user: 'usr', stream: false });
+    assert.equal(out.text, '1\t你好');
+  }
+  const hc = harness('anthropic');
+  const parsed = hc.LT.TextModel.collect('anthropic', [{
+    type: 'message',
+    content: [{ type: 'thinking', thinking: '先核对人名' }, { type: 'text', text: '{"background":"歌回"}' }],
+    stop_reason: 'end_turn',
+  }]);
+  assert.equal(parsed.text, '{"background":"歌回"}');
+  assert.equal(parsed.finishReason, 'end_turn');
+});

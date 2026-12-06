@@ -57,9 +57,15 @@ globalThis.LT = globalThis.LT || {};
     },
   });
 
+  const INITIAL_CONN_DEBOUNCE_MS = 1200; // 开播握手消抖：1.2 秒内连上不闪中间过渡黄标
+  const RECONNECT_DEBOUNCE_MS = 2200; // 运行中轮换/瞬时重连消抖：2.2 秒内自愈不打扰观看
+
   const session = {
     phase: 'idle', // idle | starting | running
     conn: '',
+    rawConn: '',
+    everReady: false,
+    connWarnShown: false,
     error: '',
     mode: '',
     level: 0,
@@ -71,6 +77,14 @@ globalThis.LT = globalThis.LT || {};
     stabilizer: null,
     debugLog: LT.LiveLog.NOOP,
   };
+
+  let connUiTimer = null;
+  function clearConnUiTimer() {
+    if (connUiTimer != null) {
+      globalThis.clearTimeout?.(connUiTimer);
+      connUiTimer = null;
+    }
+  }
 
   let currentVideoId = '';
   let currentMeta = null;
@@ -125,7 +139,7 @@ globalThis.LT = globalThis.LT || {};
       tempContext,
       liveReviewRevision,
       previewBusy,
-      netTrace: previewBusy ? LT.Net?.trace?.() || null : null,
+      netTrace: (previewBusy || session.phase === 'starting') ? LT.Net?.trace?.() || null : null,
       latestCaption: String(
         caption.current || (caption.lines?.length ? caption.lines[caption.lines.length - 1] : '') || ''
       ).slice(0, 120),
@@ -149,34 +163,71 @@ globalThis.LT = globalThis.LT || {};
 
   function onConnState(raw) {
     session.debugLog.event('connection', { state: raw });
-    session.conn = raw;
+    session.rawConn = raw;
+
     if (raw.startsWith('error:')) {
+      clearConnUiTimer();
+      session.conn = raw;
       session.error = raw.slice(6);
+      session.connWarnShown = true;
       caption.setStatus(`流译：${session.error}`, 'err', false);
-    } else {
-      session.error = '';
-      switch (raw) {
-        case 'connecting':
-          caption.setStatus('流译：连接中…', 'warn', false);
-          break;
-        case 'reconnecting':
-          caption.setStatus('流译：重连中…', 'warn', false);
-          break;
-        case 'rotating':
-          caption.setStatus('流译：切换连接…', 'warn', true);
-          break;
-        case 'ready':
-          caption.setStatus('流译：翻译中', 'ok', true);
-          break;
-        case 'stopped':
-          caption.setStatus('', 'ok', false);
-          break;
-        default:
-          break;
+      gateHint = '';
+      pushStatus();
+      return;
+    }
+
+    session.error = '';
+    if (raw === 'stopped') {
+      clearConnUiTimer();
+      session.conn = 'stopped';
+      session.everReady = false;
+      session.connWarnShown = false;
+      caption.setStatus('', 'ok', false);
+      gateHint = '';
+      pushStatus();
+      return;
+    }
+
+    if (raw === 'ready') {
+      clearConnUiTimer();
+      const shouldToast = !session.everReady || session.connWarnShown;
+      session.everReady = true;
+      session.connWarnShown = false;
+      session.conn = 'ready';
+      if (shouldToast) caption.setStatus('流译：翻译中', 'ok', true);
+      gateHint = '';
+      pushStatus();
+      return;
+    }
+
+    if (raw === 'connecting' || raw === 'reconnecting' || raw === 'rotating') {
+      const labelFor = (s) => (s === 'connecting' ? '流译：连接中…' : s === 'rotating' ? '流译：切换连接…' : '流译：重连中…');
+      if (session.connWarnShown || typeof globalThis.setTimeout !== 'function') {
+        session.conn = raw;
+        session.connWarnShown = true;
+        caption.setStatus(labelFor(raw), 'warn', false);
+        gateHint = '';
+        pushStatus();
+        return;
+      }
+      session.conn = session.everReady ? 'ready' : 'connecting';
+      gateHint = '';
+      pushStatus();
+      // 同一轮断线/建连重试不重置倒计时，保证超时后准时亮出提示
+      if (connUiTimer == null) {
+        const gen = sessionGeneration;
+        const delay = session.everReady ? RECONNECT_DEBOUNCE_MS : INITIAL_CONN_DEBOUNCE_MS;
+        connUiTimer = globalThis.setTimeout(() => {
+          connUiTimer = null;
+          if (gen !== sessionGeneration || session.phase !== 'running' || session.rawConn === 'ready') return;
+          session.conn = session.rawConn;
+          session.connWarnShown = true;
+          caption.setStatus(labelFor(session.rawConn), 'warn', false);
+          gateHint = '';
+          pushStatus();
+        }, delay);
       }
     }
-    gateHint = ''; // 连接状态换了，让 applyGate 下一拍重新判断要不要挂提示
-    pushStatus();
   }
 
   // ---------- 启停 ----------
@@ -400,7 +451,7 @@ globalThis.LT = globalThis.LT || {};
       videoId: meta?.videoId || urlId || videoId,
     };
     console.info(
-      `[流译] 开始（${reason}）｜${liveProvider === 'qwen' ? '千问 3.8' : 'Gemini 3.5'}｜${LT.sourceLabel(
+      `[流译] 开始（${reason}）｜${liveProvider === 'qwen' ? '千问 3.8' : 'Gemini 4'}｜${LT.sourceLabel(
         runSettings.sourceLang
       )} → ${LT.targetLabel(runSettings.targetLang)}｜元数据 ${
         metadataText ? liveProvider === 'qwen' ? '仅供术语整理' : '已注入' : '未使用'
@@ -505,7 +556,12 @@ globalThis.LT = globalThis.LT || {};
     const videoId = pageVideoId();
     const runTempContext = tempContext;
     const isCurrent = () => generation === sessionGeneration && videoId === pageVideoId();
+    clearConnUiTimer();
     session.phase = 'starting';
+    session.conn = 'connecting';
+    session.rawConn = 'connecting';
+    session.everReady = false;
+    session.connWarnShown = false;
     session.error = '';
     pushStatus();
 
@@ -546,6 +602,7 @@ globalThis.LT = globalThis.LT || {};
   }
 
   function teardown(reason = 'stopped') {
+    clearConnUiTimer();
     if (session.client) session.debugLog.event('audio_sent', {
       sentChunks: session.client.chunksSent || 0, queuedChunks: session.client.queue?.length || 0,
       droppedChunks: session.client.droppedChunks || 0,
@@ -558,6 +615,9 @@ globalThis.LT = globalThis.LT || {};
     session.client = null;
     session.stabilizer = null;
     session.debugLog = LT.LiveLog.NOOP;
+    session.rawConn = '';
+    session.everReady = false;
+    session.connWarnShown = false;
     session.mode = '';
     session.level = 0;
     session.startedAt = 0;
@@ -600,8 +660,8 @@ globalThis.LT = globalThis.LT || {};
     if (ad || paused || silent) session.level = 0;
     caption.setVisible(liveCaptionsVisible && !ad);
 
-    // 连接本身有问题时以连接状态为准，不抢它的提示位
-    if (session.conn !== 'ready' && session.conn !== 'rotating') {
+    // 连接本身未就绪或正挂着重连/异常提示时以连接状态为准，不抢它的提示位
+    if (session.conn !== 'ready' || session.connWarnShown) {
       gateHint = '';
       return;
     }

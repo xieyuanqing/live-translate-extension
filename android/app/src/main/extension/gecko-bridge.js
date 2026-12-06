@@ -88,6 +88,45 @@
     }
   }
 
+  // 允许手机版 m.youtube.com 直播观看页在视频下方内嵌官方 www.youtube.com/live_chat 实时聊天子帧
+  if (api.webRequest?.onHeadersReceived) {
+    try {
+      api.webRequest.onHeadersReceived.addListener(
+        (details) => {
+          const initiator = details.originUrl || details.documentUrl || '';
+          if (!/^https:\/\/(?:m|www)\.youtube\.com\//i.test(initiator)) return {};
+          let changed = false;
+          const responseHeaders = [];
+          for (const h of details.responseHeaders || []) {
+            const lower = h.name.toLowerCase();
+            if (lower === 'x-frame-options') {
+              changed = true;
+              continue;
+            }
+            if (lower === 'content-security-policy' && /frame-ancestors/i.test(h.value || '')) {
+              changed = true;
+              const nextVal = String(h.value || '').replace(/frame-ancestors[^;]*;?/gi, '').trim();
+              if (nextVal) responseHeaders.push({ name: h.name, value: nextVal });
+              continue;
+            }
+            responseHeaders.push(h);
+          }
+          return changed ? { responseHeaders } : {};
+        },
+        {
+          urls: [
+            'https://www.youtube.com/live_chat*',
+            'https://m.youtube.com/live_chat*',
+          ],
+          types: ['sub_frame'],
+        },
+        ['blocking', 'responseHeaders']
+      );
+    } catch (_) {
+      /* 忽略不支持该过滤器的环境 */
+    }
+  }
+
   function postNative(payload) {
     if (!port) return false;
     try {

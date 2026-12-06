@@ -13,14 +13,14 @@ globalThis.LT = globalThis.LT || {};
 
   // ---------- Gemini Live Translate 协议常量 ----------
   // 字段层级依赖 Live 协议，改动前先看 docs/development.md。
-  LT.MODEL = 'models/gemini-3.5-live-translate-preview';
+  LT.MODEL = 'models/gemini-4-live-translate';
   LT.WS_PATH =
     '/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
   LT.DEFAULT_BASE_URL = 'wss://generativelanguage.googleapis.com';
   LT.QWEN_MODEL = 'qwen3.8-livetranslate-flash-realtime';
   LT.QWEN_AUTH_PORT = 'lt-qwen-auth';
   LT.LIVE_PROVIDERS = [
-    { code: 'gemini', label: 'Gemini 3.5 Live Translate' },
+    { code: 'gemini', label: 'Gemini 4 Live Translate' },
     { code: 'qwen', label: '千问 3.8 LiveTranslate' },
   ];
   LT.LOG_LEVELS = [

@@ -1,6 +1,6 @@
 <resources>
     <style name="Theme.LiuyiPrototype" parent="Theme.AppCompat.DayNight.NoActionBar">
-        <item name="android:statusBarColor">#121418</item>
-        <item name="android:navigationBarColor">#121418</item>
+        <item name="android:statusBarColor">#0F0F13</item>
+        <item name="android:navigationBarColor">#13161F</item>
     </style>
 </resources>

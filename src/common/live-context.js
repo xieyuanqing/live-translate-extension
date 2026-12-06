@@ -108,6 +108,21 @@ globalThis.LT = globalThis.LT || {};
     return ([30, 60, 120].includes(seconds) ? seconds : 60) * 1000;
   }
 
+  function formatTimeoutTrace(t) {
+    if (!t || !t.phase) return '';
+    const enc = t.encoding ? (t.encoding === 'identity' ? '，未压缩' : `，${t.encoding} 压缩`) : '';
+    if (t.phase === 'relay-open' || t.phase === 'relay-sent' || t.phase === 'direct-sent') {
+      return '（卡在等待网关响应头）';
+    }
+    if (t.phase === 'head') {
+      return `（已收到 HTTP ${t.status || 200}${enc}，卡在等待响应正文）`;
+    }
+    if (t.phase === 'chunk') {
+      return `（正在接收内容${enc}时超时）`;
+    }
+    return `（阶段：${t.phase}）`;
+  }
+
   async function generate(settings, metadataText, notes = '') {
     if (!settings.generateLiveContext || !metadataText || !LT.TextModel || !LT.Net) return null;
     const config = LT.TextModel.resolve(settings, settings.liveContextProviderId, settings.liveContextModel);
@@ -115,11 +130,13 @@ globalThis.LT = globalThis.LT || {};
     const deadline = timeoutMs(settings);
     try {
       const { system, user } = buildRequest(settings, metadataText, notes);
-      const result = await LT.TextModel.translate({ config, system, user, timeoutMs: deadline });
+      // 开播整理只需一次性短 JSON，走非流式避免移动端 SSE / 流式压缩分块卡死
+      const result = await LT.TextModel.translate({ config, system, user, timeoutMs: deadline, stream: false });
       return parse(result.text);
     } catch (err) {
       if (err && err.name === 'TimeoutError') {
-        throw new Error(`AI 整理超过 ${deadline / 1000} 秒仍未完成，请延长整理等待时间或更换整理模型`);
+        const stage = formatTimeoutTrace(LT.Net.trace?.());
+        throw new Error(`AI 整理超过 ${deadline / 1000} 秒仍未完成${stage}，请延长整理等待时间或更换整理模型`);
       }
       throw err;
     }

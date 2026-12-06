@@ -239,7 +239,7 @@ globalThis.LT = globalThis.LT || {};
       if (input) this.listener.onInputText(input, { generation: gen });
       const output = sc.outputTranscription && sc.outputTranscription.text;
       if (output) this.listener.onOutputText(output, { generation: gen });
-      // modelTurn 里的翻译语音块直接忽略，不播放
+      // 当前使用 TEXT 模态不请求语音输出；即使服务端附带 modelTurn 音频块也直接忽略
     }
 
     #drain() {
@@ -289,7 +289,7 @@ globalThis.LT = globalThis.LT || {};
       const setup = {
         model: LT.MODEL,
         generationConfig: {
-          responseModalities: ['AUDIO'],
+          responseModalities: ['TEXT'],
           translationConfig: {
             targetLanguageCode: this.opts.targetLang,
             echoTargetLanguage: !!this.opts.echoTargetLanguage,

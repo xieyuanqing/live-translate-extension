@@ -286,6 +286,16 @@ test('模型选择器显示目录，支持筛选、键盘选择和手填未知�
   input.value = 'manual-model-not-listed'; input.fire('input'); input.fire('keydown', { key: 'Escape' });
   assert.equal(selected, 'manual-model-not-listed');
   assert.equal(list.hidden, true);
+  // 触屏点选：pointerdown(touch) -> focusout(relatedTarget=null) 先于 click 到达时不得提前关掉列表吞掉点击
+  picker.root.byClass('model-toggle')[0].fire('click');
+  const firstOpt = list.children[0];
+  picker.root.fire('pointerdown', { pointerType: 'touch' });
+  firstOpt.fire('pointerdown', { pointerType: 'touch' });
+  picker.root.fire('focusout', { relatedTarget: null });
+  assert.equal(list.hidden, false);
+  firstOpt.fire('click');
+  assert.equal(selected, 'gem');
+  assert.equal(list.hidden, true);
 });
 
 test('修改请求头会清除旧模型列表，迟到的模型响应不会填入新配置', async () => {

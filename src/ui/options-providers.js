@@ -93,7 +93,7 @@ globalThis.LT = globalThis.LT || {};
     return err.message || String(err);
   }
 
-  /** 可手填的模型选择器：展开显示全部，输入才筛选，不依赖浏览器 datalist。 */
+  /** 可手填的模型选择器：展开显示全部，输入才筛选，兼容桌面键鼠与移动端触屏滚动点选。 */
   function modelPicker(input, id, onChange) {
     const root = el('div', 'model-picker');
     const row = el('div', 'model-input-row');
@@ -104,6 +104,7 @@ globalThis.LT = globalThis.LT || {};
     const list = el('div', 'model-options');
     list.id = id;
     list.hidden = true;
+    list.tabIndex = -1;
     list.setAttribute('role', 'listbox');
     list.setAttribute('aria-label', '模型列表');
     input.setAttribute('role', 'combobox');
@@ -114,18 +115,25 @@ globalThis.LT = globalThis.LT || {};
     input.spellcheck = false;
     row.append(input, toggle);
     root.append(row, list);
-    let ids = [], shown = [], active = -1;
+    let ids = [], shown = [], active = -1, pointerInside = false, lastPointerTouch = false;
+    const onOutsidePointer = (event) => {
+      if (!list.hidden && !root.contains(event.target)) close();
+    };
     const close = () => {
+      if (list.hidden) return;
       list.hidden = true;
+      pointerInside = false;
+      document.removeEventListener?.('pointerdown', onOutsidePointer, true);
       input.setAttribute('aria-expanded', 'false');
       input.removeAttribute('aria-activedescendant');
       toggle.setAttribute('aria-label', '展开模型列表');
     };
-    const select = (value) => {
+    const select = (value, keepFocus = !lastPointerTouch) => {
       input.value = value;
       onChange(value);
       close();
-      input.focus();
+      if (keepFocus) input.focus();
+      else input.blur?.();
     };
     function highlight() {
       Array.from(list.children).forEach((node, i) => {
@@ -144,25 +152,41 @@ globalThis.LT = globalThis.LT || {};
       for (const [i, value] of shown.entries()) {
         const item = el('div', 'model-option', value);
         item.id = `${id}-${i}`;
+        item.tabIndex = -1;
         item.setAttribute('role', 'option');
         item.setAttribute('aria-selected', String(value === input.value));
-        item.addEventListener('pointerdown', event => event.preventDefault());
+        // 仅桌面鼠标阻止默认失焦；触屏保留原生滚动与 click 合成，避免点选被吞
+        item.addEventListener('mousedown', event => event.preventDefault());
+        item.addEventListener('pointerdown', event => { lastPointerTouch = event.pointerType === 'touch'; });
         item.addEventListener('click', () => select(value));
         list.appendChild(item);
       }
       if (!shown.length) list.appendChild(el('p', 'model-empty', ids.length
         ? '没有匹配项，可直接使用手填的模型 ID。' : '尚无列表，可在提供商页获取模型列表或直接手填。'));
+      const wasHidden = list.hidden;
       list.hidden = false;
+      if (wasHidden) document.addEventListener?.('pointerdown', onOutsidePointer, true);
       const rect = root.getBoundingClientRect();
-      const below = window.innerHeight - rect.bottom;
-      const above = below < 240 && rect.top > below;
+      const vh = window.visualViewport?.height || window.innerHeight;
+      const below = vh - rect.bottom;
+      const above = below < 220 && rect.top > below;
       list.setAttribute('data-side', above ? 'above' : 'below');
-      list.style.maxHeight = `${Math.min(240, (above ? rect.top : below) - 12)}px`;
+      list.style.maxHeight = `${Math.max(120, Math.min(260, (above ? rect.top : below) - 12))}px`;
       input.setAttribute('aria-expanded', 'true');
       toggle.setAttribute('aria-label', '收起模型列表');
     }
+    root.addEventListener('pointerdown', (event) => {
+      pointerInside = true;
+      lastPointerTouch = event.pointerType === 'touch';
+    });
+    const clearPointerInside = () => { setTimeout(() => { pointerInside = false; }, 0); };
+    root.addEventListener('pointerup', clearPointerInside);
+    root.addEventListener('pointercancel', clearPointerInside);
     toggle.addEventListener('click', () => {
-      if (list.hidden) { show(); input.focus(); } else close();
+      if (list.hidden) { show(); if (!lastPointerTouch) input.focus(); } else close();
+    });
+    input.addEventListener('click', () => {
+      if (list.hidden && ids.length) show();
     });
     input.addEventListener('input', () => { onChange(input.value); show(input.value); });
     input.addEventListener('keydown', event => {
@@ -176,10 +200,17 @@ globalThis.LT = globalThis.LT || {};
         }
       } else if (event.key === 'Enter' && !list.hidden && active >= 0) {
         event.preventDefault();
-        select(shown[active]);
+        select(shown[active], true);
       }
     });
-    root.addEventListener('focusout', event => { if (!root.contains(event.relatedTarget)) close(); });
+    root.addEventListener('focusout', event => {
+      if (pointerInside) return;
+      if (event.relatedTarget && root.contains(event.relatedTarget)) return;
+      // 触屏点击选项时部分内核先发 relatedTarget=null 的 focusout 再合成 click，延后一拍避免抢关列表
+      setTimeout(() => {
+        if (!pointerInside && !root.contains(document.activeElement)) close();
+      }, 120);
+    });
     return { root, close, show, setItems(values) { ids = [...new Set(values)].sort((a, b) => a.localeCompare(b)); close(); } };
   }
   LT.OptionsUI.modelPicker = modelPicker;

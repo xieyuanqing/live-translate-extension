@@ -143,7 +143,7 @@
     $('liveCard').classList.toggle('hidden', show);
     if (!show) return;
     const liveReady = settings.liveProvider === 'qwen' ? !!settings.qwenApiKey : LT.Settings.keyList(settings).length > 0;
-    const liveName = settings.liveProvider === 'qwen' ? '千问 3.8' : 'Gemini 3.5';
+    const liveName = settings.liveProvider === 'qwen' ? '千问 3.8' : 'Gemini 4';
     $('homeLiveDesc').textContent = `${liveName} · ${liveReady ? '已配置' : '待配置接口'}`;
     const src = describeVideoSource();
     $('homeVideoDesc').textContent = src.text;
@@ -291,7 +291,7 @@
     const qwen = (status?.liveProvider || settings.liveProvider) === 'qwen';
     $('stContext').textContent = status?.contextStatus === 'generated'
       ? `${qwen ? '词表' : 'AI 背景'} · ${status.generatedTerms || 0} 组术语`
-      : status?.phase === 'starting' ? '准备中…'
+      : status?.phase === 'starting' ? `准备中…${describeNetTrace(status.netTrace)}`
       : status?.contextStatus === 'error' ? (status.contextError ? `整理失败：${status.contextError}` : '整理失败')
       : qwen ? '无自动词表' : '基础规则';
     $('stTime').textContent = fmtTime(status?.elapsedMs);

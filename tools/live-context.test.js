@@ -33,7 +33,26 @@ test('公开预览的整理输入与文字模型实际收到的 system/user 相�
   const result = await LT.LiveContext.generate(settings, '频道：YuNi', '保留主播名');
   assert.equal(received.system, expected.system);
   assert.equal(received.user, expected.user);
+  assert.equal(received.stream, false);
   assert.equal(result.phrases.ゆに, 'YuNi');
+});
+
+test('开播背景整理超时错误信息附带最后网络阶段与压缩编码', async () => {
+  const LT = harness();
+  LT.Net = { trace: () => ({ phase: 'head', status: 200, encoding: 'zstd' }) };
+  LT.TextModel = {
+    hasCredentials: () => true,
+    resolve: () => ({ key: 'k', model: 'slow-thinking' }),
+    translate: async () => {
+      const err = new Error('timeout');
+      err.name = 'TimeoutError';
+      throw err;
+    },
+  };
+  await assert.rejects(
+    LT.LiveContext.generate({ generateLiveContext: true, sourceLang: 'ja', targetLang: 'zh', liveContextTimeoutSeconds: 60 }, '标题：测试'),
+    /超过 60 秒仍未完成（已收到 HTTP 200，zstd 压缩，卡在等待响应正文）/
+  );
 });
 
 test('背景整理 JSON 解析兼容代码块外附注花括号、尾随逗号与对象形式术语表', () => {

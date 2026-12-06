@@ -51,6 +51,7 @@ val syncExtensionAssets by tasks.registering {
         File(mobileExtDir, "mobile-bg-play.js").copyTo(File(extOut, "src/main-world/mobile-bg-play.js"), overwrite = true)
         File(mobileExtDir, "mobile-bg-sync.js").copyTo(File(extOut, "src/content/mobile-bg-sync.js"), overwrite = true)
         File(mobileExtDir, "mobile-net.js").copyTo(File(extOut, "src/content/mobile-net.js"), overwrite = true)
+        File(mobileExtDir, "mobile-live-chat.js").copyTo(File(extOut, "src/content/mobile-live-chat.js"), overwrite = true)
 
         // 为移动端抽屉中的 popup.html 补齐响应式 viewport 与全宽样式（不改动桌面端源文件）
         val popupHtml = File(extOut, "src/ui/popup.html")
@@ -69,7 +70,19 @@ val syncExtensionAssets by tasks.registering {
         val popupCss = File(extOut, "src/ui/popup.css")
         if (popupCss.exists()) {
             popupCss.appendText(
-                "\n/* Android 抽屉浮层自适应全宽并隐藏桌面快捷键提示 */\nhtml, body { width: 100%; max-width: 100%; max-height: none; min-height: 100vh; }\n#hint { display: none !important; }\n",
+                """
+                /* Android 半屏抽屉原生融合样式：消除双层重复标题栏，放大触控热区 */
+                html, body { width: 100%; max-width: 100%; max-height: none; min-height: 100vh; overscroll-behavior: contain; }
+                header, #hint { display: none !important; }
+                #body { padding: 12px 16px 28px; }
+                .quick, .live-card, .vs, .text-box, .context-box, .mode-tile { border-radius: 16px; }
+                .quick { padding: 12px 14px; margin-bottom: 12px; }
+                .quick select { min-height: 38px; font-size: 14px; border-radius: 10px; }
+                .toggle { min-height: 44px; border-radius: 13px; font-size: 14.5px; font-weight: 600; }
+                .vs-actions button { min-height: 40px; border-radius: 11px; font-size: 13.5px; }
+                .text-check { min-height: 42px; padding: 9px 0; font-size: 13.5px; }
+                .context-box summary { padding: 4px 0; font-size: 13.5px; }
+                """.trimIndent() + "\n",
                 Charsets.UTF_8
             )
         }
@@ -89,7 +102,20 @@ val syncExtensionAssets by tasks.registering {
         val optionsCss = File(extOut, "src/ui/options.css")
         if (optionsCss.exists()) {
             optionsCss.appendText(
-                "\n/* Android 移动端隐藏桌面端全局快捷键配置 */\n.form-row:has(#openShortcuts) { display: none !important; }\n",
+                """
+                /* Android 全屏设置原生融合：隐藏重复品牌栏与桌面快捷键，吸顶分区导航并放大触控尺寸 */
+                .form-row:has(#openShortcuts) { display: none !important; }
+                @media (max-width: 680px) {
+                  .mobile-nav { position: sticky; top: 0; z-index: 30; padding: 10px 16px; backdrop-filter: blur(16px); }
+                  .mobile-nav .mobile-brand { display: none !important; }
+                  #mobilePageSelect { min-height: 42px; border-radius: 11px; font-size: 14.5px; font-weight: 600; padding: 8px 12px; }
+                  .pages { padding: 18px 16px 56px; }
+                  .card { border-radius: 16px; padding: 16px; }
+                  .card-rows { padding: 4px 16px; }
+                  input[type='text'], input[type='password'], input[type='number'], select { min-height: 42px; border-radius: 10px; font-size: 14px; }
+                  button { min-height: 38px; border-radius: 10px; }
+                }
+                """.trimIndent() + "\n",
                 Charsets.UTF_8
             )
         }
@@ -184,7 +210,8 @@ val syncExtensionAssets by tasks.registering {
                         "src/common/selection.js",
                         "src/content/selection.js",
                         "src/content/mobile-selection.js",
-                        "src/content/mobile-bg-sync.js"
+                        "src/content/mobile-bg-sync.js",
+                        "src/content/mobile-live-chat.js"
                     )
                 )
             }
