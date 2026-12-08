@@ -103,6 +103,8 @@ globalThis.LT = globalThis.LT || {};
   let previewCache = null;
   let previewGeneration = 0;
   let previewBusy = false;
+  let contextGenerating = false;
+  let contextStartedAt = 0;
   // 同页评论翻译可复用已核对的术语；公开的 review 已脱敏，按视频和目标语言再校验。
   LT.LiveContext.currentReview = () => liveReview;
 
@@ -139,7 +141,10 @@ globalThis.LT = globalThis.LT || {};
       tempContext,
       liveReviewRevision,
       previewBusy,
-      netTrace: (previewBusy || session.phase === 'starting') ? LT.Net?.trace?.() || null : null,
+      netTrace: (() => {
+        const t = (previewBusy || contextGenerating) ? LT.Net?.trace?.() || null : null;
+        return t && (!t.at || t.at >= contextStartedAt) ? t : null;
+      })(),
       latestCaption: String(
         caption.current || (caption.lines?.length ? caption.lines[caption.lines.length - 1] : '') || ''
       ).slice(0, 120),
@@ -280,7 +285,7 @@ globalThis.LT = globalThis.LT || {};
       }) || '';
       const hit = !opts.force && persistKey ? await LT.LiveContext.getCached?.(persistKey) : null;
       if (hit?.generated) {
-        generated = LT.LiveContext.preserveIdentity(hit.generated, meta);
+        generated = provider === 'qwen' ? LT.LiveContext.preserveIdentity(hit.generated, meta) : hit.generated;
         generatorModel = hit.generatorModel || generatorModel;
         generatorProvider = hit.generatorProvider || generatorProvider;
         contextStatus = 'generated';
@@ -291,7 +296,8 @@ globalThis.LT = globalThis.LT || {};
         opts.onGenerating?.();
         const started = Date.now();
         try {
-          generated = LT.LiveContext.preserveIdentity(await LT.LiveContext.generate(runSettings, metadataText, userNotes), meta);
+          const rawGenerated = await LT.LiveContext.generate(runSettings, metadataText, userNotes);
+          generated = provider === 'qwen' ? LT.LiveContext.preserveIdentity(rawGenerated, meta) : rawGenerated;
           contextStatus = generated ? 'generated' : 'unavailable';
           if (generated && persistKey) {
             cacheEntry = { key: persistKey, generated, generatorModel, generatorProvider };
@@ -340,6 +346,7 @@ globalThis.LT = globalThis.LT || {};
     const urlId = LT.YouTube.videoIdFromUrl();
     const notes = tempContext;
     const isCurrent = () => generation === previewGeneration && videoId === pageVideoId() && session.phase === 'idle';
+    contextStartedAt = Date.now();
     previewBusy = true;
     previewCache = null;
     pushStatus();
@@ -419,17 +426,31 @@ globalThis.LT = globalThis.LT || {};
     }
     // 等待期间设置页可能发来新配置，本场继续使用启动时读取的那一份。
     session.debugLog.details({ metadata: meta, manualContext: runSettings.manualContext, tempContext: runTempContext });
-    const { metadataText, prompt, generated, review, cacheEntry } = await prepareContext(
-      runSettings,
-      meta,
-      runTempContext,
-      session.debugLog,
-      {
-        onGenerating: () => {
-          caption.setStatus(`流译：整理本场背景和术语…（最多等待 ${LT.LiveContext.timeoutMs(runSettings) / 1000} 秒）`, 'warn', false);
-        },
+    let generatedNoticeShown = false;
+    let prepared;
+    try {
+      prepared = await prepareContext(
+        runSettings,
+        meta,
+        runTempContext,
+        session.debugLog,
+        {
+          onGenerating: () => {
+            contextGenerating = true;
+            contextStartedAt = Date.now();
+            generatedNoticeShown = true;
+            pushStatus();
+            caption.setStatus(`流译：整理本场${liveProvider === 'qwen' ? '术语' : '背景'}…（最多等待 ${LT.LiveContext.timeoutMs(runSettings) / 1000} 秒）`, 'warn', false);
+          },
+        }
+      );
+    } finally {
+      if (generatedNoticeShown) {
+        contextGenerating = false;
+        if (isCurrent()) caption.setStatus('', 'ok', false);
       }
-    );
+    }
+    const { metadataText, prompt, generated, review, cacheEntry } = prepared;
     if (!isCurrent()) return null;
     if (cacheEntry) LT.LiveContext.setCached?.(cacheEntry.key, cacheEntry);
     saveReview(review, runSettings, 'session');
@@ -553,6 +574,7 @@ globalThis.LT = globalThis.LT || {};
     const generation = ++sessionGeneration;
     previewGeneration++;
     previewBusy = false;
+    contextGenerating = false;
     const videoId = pageVideoId();
     const runTempContext = tempContext;
     const isCurrent = () => generation === sessionGeneration && videoId === pageVideoId();
@@ -603,6 +625,7 @@ globalThis.LT = globalThis.LT || {};
 
   function teardown(reason = 'stopped') {
     clearConnUiTimer();
+    contextGenerating = false;
     if (session.client) session.debugLog.event('audio_sent', {
       sentChunks: session.client.chunksSent || 0, queuedChunks: session.client.queue?.length || 0,
       droppedChunks: session.client.droppedChunks || 0,
@@ -629,6 +652,7 @@ globalThis.LT = globalThis.LT || {};
     sessionGeneration++;
     previewGeneration++;
     previewBusy = false;
+    contextGenerating = false;
     videoStartPending = false;
     if (session.phase === 'idle') return;
     teardown(reason);

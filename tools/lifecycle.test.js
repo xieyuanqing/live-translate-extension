@@ -217,7 +217,7 @@ test('开播背景整理进入 Gemini 提示词，千问只收到术语映射', 
     assert.equal(h.clients.length, 1);
     if (liveProvider === 'gemini') {
       assert.match(h.clients[0].opts.prompt, /APEX 排位赛/);
-      assert.match(h.clients[0].opts.prompt, /アーマー＝护甲/);
+      assert.match(h.clients[0].opts.prompt, /アーマー → 护甲/);
     } else {
       assert.deepEqual(JSON.parse(JSON.stringify(h.clients[0].opts.phrases)), { アーマー: '护甲' });
     }
@@ -269,7 +269,8 @@ test('开播前可预览且不开音频，开始复用相同结果，显示与�
     assert.equal(h.clients.length, 0);
     assert.equal(h.taps.length, 0);
     assert.equal(preview.review.phase, 'preview');
-    assert.equal(preview.review.generated.phrases.YuNi, 'YuNi');
+    if (liveProvider === 'qwen') assert.equal(preview.review.generated.phrases.YuNi, 'YuNi');
+    else assert.equal(preview.review.generated.phrases.YuNi, undefined);
     h.setSettings({ commentTranslationStyle: 'quote', chatTranslationStyle: 'highlight', chatTranslationColor: '#123456' });
     h.message(h.LT.MSG.SETTINGS_CHANGED);
     await flush();
@@ -524,7 +525,7 @@ test('正常轮换关闭旧连接并保留轮换提示', () => {
   h.client.stop();
 });
 
-test('Gemini 直播默认升级为 gemini-4-live-translate 与 TEXT 模态并自动迁移旧配置', () => {
+test('Gemini 直播默认升级为 gemini-4-live-translate（保持 AUDIO 模态）并自动迁移旧配置', () => {
   const sockets = [];
   class Socket {
     static OPEN = 1;
@@ -570,7 +571,7 @@ test('Gemini 直播默认升级为 gemini-4-live-translate 与 TEXT 模态并自
   sockets[0].onopen();
   const payload = JSON.parse(sockets[0].sent[0]);
   assert.equal(payload.setup.model, 'models/gemini-4-live-translate');
-  assert.deepEqual(payload.setup.generationConfig.responseModalities, ['TEXT']);
+  assert.deepEqual(payload.setup.generationConfig.responseModalities, ['AUDIO']);
   assert.deepEqual(payload.setup.generationConfig.translationConfig, { targetLanguageCode: 'zh', echoTargetLanguage: true });
   assert.deepEqual(payload.setup.inputAudioTranscription, {});
   assert.deepEqual(payload.setup.outputAudioTranscription, {});
@@ -646,4 +647,29 @@ test('连接状态显示消抖：快速握手、计划轮换与瞬时重连不�
   assert.equal(h.LT.debug.session.conn, 'reconnecting');
   h.clients[0].opts.listener.onState('ready');
   assert.deepEqual(shown, ['warn:流译：重连中…', 'ok:流译：翻译中']);
+});
+
+test('开播整理结束后清除整理黄标，且旧请求 netTrace 不污染非整理启动阶段', async () => {
+  const h = await sessionHarness();
+  const statusCalls = [];
+  h.LT.CaptionLayer.prototype.setStatus = (text, kind) => statusCalls.push({ text, kind });
+  h.LT.Net = { trace: () => ({ phase: 'end', at: 1000, status: 200 }) };
+  h.setSettings({ useMetadata: false, generateLiveContext: false });
+  await h.LT.debug.start('no-context');
+  assert.equal(h.statuses.some((s) => s.phase === 'starting' && s.netTrace !== null), false);
+  await h.LT.debug.stop();
+
+  statusCalls.length = 0;
+  const wait = deferred();
+  h.setSettings({ useMetadata: true, generateLiveContext: true });
+  h.LT.YouTube.waitForMeta = async () => ({ videoId: 'video-B', title: '直播' });
+  h.navigate('video-B');
+  await flush();
+  h.LT.LiveContext.generate = () => wait.promise;
+  const pending = h.LT.debug.start('with-context');
+  await flush();
+  assert.ok(statusCalls.some((c) => /整理本场背景/.test(c.text)));
+  wait.resolve({ background: '测试背景', phrases: {} });
+  await pending;
+  assert.equal(statusCalls.at(-1).text, '');
 });

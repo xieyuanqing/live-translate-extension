@@ -116,6 +116,7 @@ globalThis.LT = globalThis.LT || {};
     row.append(input, toggle);
     root.append(row, list);
     let ids = [], shown = [], active = -1, pointerInside = false, lastPointerTouch = false;
+    const clearPointerInside = () => { setTimeout(() => { pointerInside = false; }, 0); };
     const onOutsidePointer = (event) => {
       if (!list.hidden && !root.contains(event.target)) close();
     };
@@ -124,6 +125,8 @@ globalThis.LT = globalThis.LT || {};
       list.hidden = true;
       pointerInside = false;
       document.removeEventListener?.('pointerdown', onOutsidePointer, true);
+      document.removeEventListener?.('pointerup', clearPointerInside, true);
+      document.removeEventListener?.('pointercancel', clearPointerInside, true);
       input.setAttribute('aria-expanded', 'false');
       input.removeAttribute('aria-activedescendant');
       toggle.setAttribute('aria-label', '展开模型列表');
@@ -165,7 +168,11 @@ globalThis.LT = globalThis.LT || {};
         ? '没有匹配项，可直接使用手填的模型 ID。' : '尚无列表，可在提供商页获取模型列表或直接手填。'));
       const wasHidden = list.hidden;
       list.hidden = false;
-      if (wasHidden) document.addEventListener?.('pointerdown', onOutsidePointer, true);
+      if (wasHidden) {
+        document.addEventListener?.('pointerdown', onOutsidePointer, true);
+        document.addEventListener?.('pointerup', clearPointerInside, true);
+        document.addEventListener?.('pointercancel', clearPointerInside, true);
+      }
       const rect = root.getBoundingClientRect();
       const vh = window.visualViewport?.height || window.innerHeight;
       const below = vh - rect.bottom;
@@ -179,7 +186,6 @@ globalThis.LT = globalThis.LT || {};
       pointerInside = true;
       lastPointerTouch = event.pointerType === 'touch';
     });
-    const clearPointerInside = () => { setTimeout(() => { pointerInside = false; }, 0); };
     root.addEventListener('pointerup', clearPointerInside);
     root.addEventListener('pointercancel', clearPointerInside);
     toggle.addEventListener('click', () => {

@@ -21,7 +21,12 @@ const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'u
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 if (manifest.version !== pkg.version) throw new Error('manifest.json 与 package.json 版本不一致');
 
-const files = [...scripts(path.join(ROOT, 'src')), ...scripts(__dirname)];
+const mobileExtDir = path.join(ROOT, 'android', 'app', 'src', 'main', 'extension');
+const files = [
+  ...scripts(path.join(ROOT, 'src')),
+  ...scripts(__dirname),
+  ...(fs.existsSync(mobileExtDir) ? scripts(mobileExtDir) : []),
+];
 for (const file of files) run(['--check', file]);
 console.log(`语法检查通过：${files.length} 个文件；版本 ${manifest.version}`);
 run(['tools/selftest.js']);

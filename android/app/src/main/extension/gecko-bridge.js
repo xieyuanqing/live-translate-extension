@@ -88,43 +88,32 @@
     }
   }
 
-  // 允许手机版 m.youtube.com 直播观看页在视频下方内嵌官方 www.youtube.com/live_chat 实时聊天子帧
-  if (api.webRequest?.onHeadersReceived) {
-    try {
-      api.webRequest.onHeadersReceived.addListener(
-        (details) => {
-          const initiator = details.originUrl || details.documentUrl || '';
-          if (!/^https:\/\/(?:m|www)\.youtube\.com\//i.test(initiator)) return {};
-          let changed = false;
-          const responseHeaders = [];
-          for (const h of details.responseHeaders || []) {
-            const lower = h.name.toLowerCase();
-            if (lower === 'x-frame-options') {
-              changed = true;
-              continue;
-            }
-            if (lower === 'content-security-policy' && /frame-ancestors/i.test(h.value || '')) {
-              changed = true;
-              const nextVal = String(h.value || '').replace(/frame-ancestors[^;]*;?/gi, '').trim();
-              if (nextVal) responseHeaders.push({ name: h.name, value: nextVal });
-              continue;
-            }
-            responseHeaders.push(h);
-          }
-          return changed ? { responseHeaders } : {};
-        },
-        {
-          urls: [
-            'https://www.youtube.com/live_chat*',
-            'https://m.youtube.com/live_chat*',
+  // 兜底允许手机版 m.youtube.com 直播页内嵌官方 /live_chat 子帧：
+  // GeckoView MV3 的 webRequest.onHeadersReceived 禁止修改 x-frame-options，
+  // 改用 declarativeNetRequest 会话规则在网络层移除 x-frame-options 与 CSP（主路径配合 embed_domain=m.youtube.com）。
+  const LIVE_CHAT_DNR_RULE_ID = 9001;
+  if (api.declarativeNetRequest?.updateSessionRules) {
+    api.declarativeNetRequest.updateSessionRules({
+      removeRuleIds: [LIVE_CHAT_DNR_RULE_ID],
+      addRules: [{
+        id: LIVE_CHAT_DNR_RULE_ID,
+        priority: 1,
+        action: {
+          type: 'modifyHeaders',
+          responseHeaders: [
+            { header: 'x-frame-options', operation: 'remove' },
+            { header: 'content-security-policy', operation: 'remove' },
           ],
-          types: ['sub_frame'],
         },
-        ['blocking', 'responseHeaders']
-      );
-    } catch (_) {
-      /* 忽略不支持该过滤器的环境 */
-    }
+        condition: {
+          urlFilter: '/live_chat',
+          requestDomains: ['www.youtube.com', 'm.youtube.com'],
+          resourceTypes: ['sub_frame'],
+        },
+      }],
+    }).catch((err) => {
+      console.warn('[liuyi] live_chat DNR rule failed:', err);
+    });
   }
 
   function postNative(payload) {

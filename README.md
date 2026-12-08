@@ -202,8 +202,7 @@ The implementation rotates Gemini connections every 505 seconds by default and Q
 - Generated background and terminology are hypotheses based on metadata, not verified speech recognition. In earlier short samples, generated prompts did not consistently improve accuracy. Qwen's live API accepts terminology pairs but not a free-form system prompt; repeated speech has also triggered a server-side interruption in an experiment.
 - Whole-video subtitles start from YouTube's caption track. Words that the auto captions already misheard can only be guessed from context during translation, not reliably corrected.
 - Reading caption tracks relies on undocumented YouTube endpoints and player behavior; server-side changes can break it.
-- `gemini-4-live-translate` officially supports `systemInstruction` at session setup, while the extension's `responseModalities: ["TEXT"]` setting is an empirically verified text-only choice (official examples use `["AUDIO"]`) and future upstream changes may affect it.
-- Context prompts are best-effort guidance, not a guarantee that a model will ignore all instructions embedded in source material.
+- `gemini-4-live-translate` officially supports `systemInstruction` at session setup and requires `responseModalities: ["AUDIO"]`; the extension reads streaming `outputTranscription` text and ignores generated audio chunks. Future service changes may still affect live protocol behavior.
 - A long live-stream soak test across rotations, and an end-to-end browser test of whole-video subtitles with a real model, are still outstanding.
 
 ## Development

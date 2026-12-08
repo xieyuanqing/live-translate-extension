@@ -2,13 +2,13 @@
 
 ## 结论先说
 
-手机端（Android GeckoView 客户端）用**思考型慢模型**（`gemini-4-hydrogen` 等）生成开播背景时，面板永远停在「正在整理背景和术语…」，60 秒超时后报错。同期网关日志显示该请求 **HTTP 200、16 秒时已发送完毕**。快模型 `gemini-3-8-flash`（首包 3.7 秒）正常。**问题未解决，根因未确认。**
+手机端（Android GeckoView 客户端）用**思考型慢模型**（`gemini-4-hydrogen` 等）生成开播背景时，面板永远停在「正在整理背景和术语…」，60 秒超时后报错。同期网关日志显示该请求 **HTTP 200、16 秒时已发送完毕**。快模型 `gemini-3-8-flash`（首包 3.7 秒）正常。**（该问题已于 2026-12-05 修正 YAML 配置与非流式整理后在 13 秒实测通过，详见文末。）**
 
 ## 已排除
 
 1. **模型/网关/返回内容**：用真实配置与真实提示词直连网关实测（Node fetch），`gemini-3-8-flash`、`gemini-4-argon`、`gemini-4-hydrogen`、`gemini-4-carbon` 全部 200，流式事件结构一致（`content_block_delta:text_delta`），JSON 抽取得出正确结果。耗时分别 5.1s / 3.8s / 9.3s / 12.5s。
 2. **提示词与解析**：失败那条请求体与扩展实际发送的一致；返回是标准 JSON。`live-context.js` 的围栏/`phrases`/尾逗号容错已就位。
-3. **HTTP/3**：`curl -I https://api.nijikit.com/` 没有 `Alt-Svc`，Gecko 不会升级到 h3，caddy#5096 那条（Firefox + h3 + 长间隔流式 → fetch 永不 resolve）不适用。
+3. **HTTP/3**：`curl -I https://<custom-relay>/` 没有 `Alt-Svc`，Gecko 不会升级到 h3，caddy#5096 那条（Firefox + h3 + 长间隔流式 → fetch 永不 resolve）不适用。
 4. **扩展未走后台转发**：移动端构建产物里 `src/content/mobile-net.js` 已注入（`preferRelay = true`），确实走后台上报。
 5. **内部既有超时**：`REQUEST_TIMEOUT_MS = 300000`，开播整理 `liveContextTimeoutSeconds` 默认 60。60 秒到点会报「AI 整理超过 60 秒仍未完成」，与用户看到的一致，说明超时链路本身正常。
 

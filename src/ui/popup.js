@@ -290,7 +290,8 @@
     $('stDir').textContent = status?.direction || `${LT.sourceLabel(settings.sourceLang)} → ${LT.targetLabel(settings.targetLang)}`;
     const qwen = (status?.liveProvider || settings.liveProvider) === 'qwen';
     $('stContext').textContent = status?.contextStatus === 'generated'
-      ? `${qwen ? '词表' : 'AI 背景'} · ${status.generatedTerms || 0} 组术语`
+      ? (qwen ? `词表 · ${status.generatedTerms || 0} 组术语`
+        : status.generatedTerms ? `AI 背景 · ${status.generatedTerms} 组术语` : 'AI 背景')
       : status?.phase === 'starting' ? `准备中…${describeNetTrace(status.netTrace)}`
       : status?.contextStatus === 'error' ? (status.contextError ? `整理失败：${status.contextError}` : '整理失败')
       : qwen ? '无自动词表' : '基础规则';
@@ -551,10 +552,12 @@
       ? '千问只接收下方术语映射和目标语言；背景说明、翻译偏好不发送给千问。'
       : '下方是本场 Gemini 使用的完整提示词。运行中修改设置需重新开始才生效。';
     const terms = Object.entries(r.generated?.phrases || {});
-    $('generatedContext').value = [r.generated?.background || '没有生成背景', '', '候选术语：', ...terms.map(([a, b]) => `${a} → ${b}`), ...(terms.length ? [] : ['无'])].join('\n');
+    $('generatedContext').value = r.provider === 'qwen'
+      ? ['口语词表：', ...terms.map(([a, b]) => `${a} → ${b}`), ...(terms.length ? [] : ['无'])].join('\n')
+      : [r.generated?.background || '没有生成背景', ...(terms.length ? ['', '专名参考：', ...terms.map(([a, b]) => `${a} → ${b}`)] : [])].join('\n');
     $('effectivePromptLabel').textContent = r.provider === 'qwen' ? '发送给千问的目标语言与术语配置' : '发送给 Gemini 的完整提示词';
     $('effectivePrompt').value = r.provider === 'qwen' ? JSON.stringify({ type: 'session.update', session: { output_modalities: ['text'], translation: r.translation } }, null, 2) : r.prompt;
-    $('generatorPrompt').value = r.generatorRequest ? `【系统提示词】\n${r.generatorRequest.system}\n\n【页面资料与补充】\n${r.generatorRequest.user}` : '本次未启用开播整理，没有整理模型输入。';
+    $('generatorPrompt').value = r.generatorRequest ? `【整理系统提示词】\n${r.generatorRequest.system}\n\n【整理输入】\n${r.generatorRequest.user}` : '本次未启用开播整理，没有整理模型输入。';
   }
 
   async function refreshContext(force = false) {
@@ -628,8 +631,12 @@
   $('copyContext').addEventListener('click', async () => {
     if (!contextReview) return;
     try {
-      await navigator.clipboard.writeText([$('contextState').textContent, $('contextEffect').textContent,
-        $('generatedContext').value, $('effectivePrompt').value, $('generatorPrompt').value].join('\n\n'));
+      await navigator.clipboard.writeText([
+        `【状态】\n${$('contextState').textContent}\n${$('contextEffect').textContent}`,
+        `【AI 提炼结果】\n${$('generatedContext').value}`,
+        `【${$('effectivePromptLabel').textContent}】\n${$('effectivePrompt').value}`,
+        `【整理模型输入（不发给直播模型）】\n${$('generatorPrompt').value}`,
+      ].join('\n\n'));
       $('contextState').textContent = '已复制背景、术语、整理输入和本场翻译配置。';
     } catch (_) { $('contextState').textContent = '复制失败，请在文本框中全选复制。'; }
   });

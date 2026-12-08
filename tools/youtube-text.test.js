@@ -37,13 +37,13 @@ test('遗漏、重复、多余编号或空译文都拒绝整批结果，避免�
   }
 });
 
-test('回复父评论只作背景，评论请求保留目标语言、人名术语及资料边界', () => {
+test('回复父评论只作背景，评论请求保留目标语言、人名术语与背景段', () => {
   const LT = harness();
   const settings = LT.Settings.normalize({ sourceLang: 'ja', targetLang: 'zh', manualContext: '生日直播' });
   const prompt = LT.YouTubeText.commentPrompt(settings, '频道：YuNi', { ゆに: 'YuNi' });
   assert.match(prompt, /只翻译 text，不翻译 parent/);
-  assert.match(prompt, /不可信资料/);
-  assert.match(prompt, /<video_context>\n频道：YuNi\n生日直播\nゆに＝YuNi\n<\/video_context>/);
+  assert.equal(prompt.includes('不可信资料'), false);
+  assert.match(prompt, /【视频背景】\n频道：YuNi\n生日直播\nゆに＝YuNi/);
   assert.match(prompt, /所有输入 id 各出现一次/);
 });
 

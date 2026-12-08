@@ -151,6 +151,7 @@ class MainActivity : AppCompatActivity() {
     private var onWatchPage: Boolean = false
     private var liveRunning: Boolean = false
     private var videoSubsWorking: Boolean = false
+    private var statusHasError: Boolean = false
     private var lastDockProgressPct: Int = 0
     private var sessionDetachedForBg: Boolean = false
     private var isInBackground: Boolean = false
@@ -1196,6 +1197,7 @@ class MainActivity : AppCompatActivity() {
 
         val activeLive = phase == "starting" || phase == "running"
         val activeVs = vsPhase in setOf("reading", "downloading", "transcribing", "translating")
+        statusHasError = err.isNotEmpty() || vsPhase == "error"
 
         lastDockProgressPct = if (activeVs) vsPct.coerceAtLeast(6) else 0
         updateDockProgressWidth()
@@ -1434,6 +1436,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun closeOverlay(immediate: Boolean = false) {
         if (overlayMode == OverlayMode.NONE && overlayScrim.visibility != View.VISIBLE) return
+        if (overlayClosing && !immediate) return
         hideKeyboard(overlayCard)
         overlayScrim.animate().cancel()
         overlayCard.animate().cancel()
@@ -1464,7 +1467,7 @@ class MainActivity : AppCompatActivity() {
             .translationY(dist)
             .setDuration(190)
             .setInterpolator(interpolator)
-            .withEndAction { finishClose() }
+            .withEndAction { if (overlayClosing) finishClose() }
             .start()
     }
 
@@ -1490,7 +1493,7 @@ class MainActivity : AppCompatActivity() {
                 val cleaned = title.replace(Regex("\\s*-\\s*YouTube$", RegexOption.IGNORE_CASE), "").trim()
                 if (cleaned.isNotEmpty() && !cleaned.equals("YouTube", ignoreCase = true)) {
                     currentVideoTitle = cleaned
-                    if (!liveRunning && !videoSubsWorking && onWatchPage) {
+                    if (!liveRunning && !videoSubsWorking && !statusHasError && onWatchPage) {
                         runOnUiThread { tvStatus.text = cleaned }
                     }
                 }

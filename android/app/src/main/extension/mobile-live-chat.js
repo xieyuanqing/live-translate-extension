@@ -107,7 +107,8 @@
   }
 
   function chatFrameUrl(videoId, dark) {
-    return `https://www.youtube.com/live_chat?is_popout=1&v=${encodeURIComponent(videoId)}${dark ? '&dark_theme=1' : ''}`;
+    const embedDomain = encodeURIComponent(location.hostname || 'm.youtube.com');
+    return `https://www.youtube.com/live_chat?v=${encodeURIComponent(videoId)}&embed_domain=${embedDomain}${dark ? '&dark_theme=1' : ''}`;
   }
 
   function findMountAnchor() {
@@ -240,9 +241,6 @@
 
       head.append(dot, title, transBtn, foldBtn);
       box.appendChild(head);
-      anchor.parent.insertBefore(box, anchor.before);
-    } else if (!box.isConnected) {
-      // 只在节点脱离文档时重新插入，避免移动已挂载的 iframe 触发重载
       anchor.parent.insertBefore(box, anchor.before);
     }
 

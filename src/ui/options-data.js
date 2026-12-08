@@ -136,7 +136,9 @@ globalThis.LT = globalThis.LT || {};
             '【AI 整理配置】', `模型：${details.generatorModel || '这份日志未记录'}`,
             ...(details.contextTimeoutSeconds ? [`等待上限：${details.contextTimeoutSeconds} 秒`] : []),
             ...(details.contextError ? [`失败原因：${details.contextError}`] : []), '',
-            '【开播整理结果】', generated?.background || '未生成背景', ...terms.map(([a,b]) => `${a} → ${b}`), '',
+            '【开播整理结果】', ...(latest.provider === 'qwen'
+              ? (terms.length ? terms.map(([a, b]) => `${a} → ${b}`) : ['未生成词表'])
+              : [generated?.background || '未生成背景', ...terms.map(([a, b]) => `${a} → ${b}`)]), '',
             latest.provider === 'qwen' ? '【发送给千问的目标语言与术语；背景说明不发送】' : '【Gemini 本场提示词】', effective, '',
             '【整理模型输入】', details.generatorRequest
               ? `系统：\n${details.generatorRequest.system}\n\n页面资料与补充：\n${details.generatorRequest.user}`

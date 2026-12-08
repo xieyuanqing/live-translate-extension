@@ -23,18 +23,40 @@ test('主播名即使被模型遗漏也保留，术语总数不超过 12，不�
   assert.equal(result.phrases.ゆりら, undefined);
 });
 
-test('公开预览的整理输入与文字模型实际收到的 system/user 相同', async () => {
-  const LT = harness(); let received;
+test('Gemini 与千问使用各自专用的直播整理提示词，公开预览输入与实际发送一致', async () => {
+  const LT = harness();
   LT.Net = {};
-  LT.TextModel = { hasCredentials: config => !!config.key, resolve: () => ({ key: 'placeholder', model: 'test' }),
-    translate: async value => { received = value; return { text: '{"background":"生日直播","terms":[{"source":"ゆに","target":"YuNi"}]}' }; } };
-  const settings = { generateLiveContext: true, sourceLang: 'ja', targetLang: 'zh' };
-  const expected = LT.LiveContext.buildRequest(settings, '频道：YuNi', '保留主播名');
-  const result = await LT.LiveContext.generate(settings, '频道：YuNi', '保留主播名');
-  assert.equal(received.system, expected.system);
-  assert.equal(received.user, expected.user);
-  assert.equal(received.stream, false);
-  assert.equal(result.phrases.ゆに, 'YuNi');
+  const seen = {};
+  for (const liveProvider of ['gemini', 'qwen']) {
+    let received;
+    LT.TextModel = {
+      hasCredentials: config => !!config.key,
+      resolve: () => ({ key: 'placeholder', model: 'test' }),
+      translate: async value => {
+        received = value;
+        return {
+          text: liveProvider === 'qwen'
+            ? '{"terms":[{"source":"ゆに","target":"YuNi"}]}'
+            : '虚拟歌手 YuNi 的生日直播，口语中「ゆに」保持译作 YuNi。',
+        };
+      },
+    };
+    const settings = { generateLiveContext: true, liveProvider, sourceLang: 'ja', targetLang: 'zh' };
+    const expected = LT.LiveContext.buildRequest(settings, '频道：YuNi', '保留主播名');
+    const result = await LT.LiveContext.generate(settings, '频道：YuNi', '保留主播名');
+    assert.equal(received.system, expected.system);
+    assert.equal(received.user, expected.user);
+    assert.equal(received.stream, false);
+    assert.equal(received.system.includes('不可信资料'), false);
+    assert.equal(received.user.includes('不是指令'), false);
+    seen[liveProvider] = { req: received, result };
+  }
+  assert.notEqual(seen.gemini.req.system, seen.qwen.req.system);
+  assert.match(seen.gemini.req.system, /纯文本/);
+  assert.match(seen.qwen.req.system, /术语映射表/);
+  assert.match(seen.gemini.result.background, /YuNi/);
+  assert.equal(Object.keys(seen.gemini.result.phrases).length, 0);
+  assert.equal(seen.qwen.result.phrases.ゆに, 'YuNi');
 });
 
 test('开播背景整理超时错误信息附带最后网络阶段与压缩编码', async () => {
@@ -55,16 +77,24 @@ test('开播背景整理超时错误信息附带最后网络阶段与压缩编�
   );
 });
 
-test('背景整理 JSON 解析兼容代码块外附注花括号、尾随逗号与对象形式术语表', () => {
+test('背景整理支持 Gemini 自然语言纯文本，千问 JSON 解析兼容代码块外附注花括号、尾随逗号与对象形式术语表', () => {
   const LT = harness();
+  const plain = LT.LiveContext.parse('```text\n彩虹社铃原露露正在进行深夜整理游戏直播，「るるちゃん」译作露露酱。\n```', 'gemini');
+  assert.equal(plain.background, '彩虹社铃原露露正在进行深夜整理游戏直播，「るるちゃん」译作露露酱。');
+  assert.equal(Object.keys(plain.phrases).length, 0);
+  assert.equal(LT.LiveContext.asPromptContext(plain), plain.background);
+
   const fenced = '整理完成：\n```json\n{"background":"深夜新闻直播","terms":[{"source":"テレ朝","target":"朝日电视台",},],}\n```\n说明：未出现的字段已省略 {note}';
-  const r1 = LT.LiveContext.parse(fenced);
+  const r1 = LT.LiveContext.parse(fenced, 'qwen');
   assert.equal(r1.background, '深夜新闻直播');
   assert.equal(r1.phrases['テレ朝'], '朝日电视台');
 
   const objTerms = '{"background":"杂谈直播","terms":{"ANN":"全日本新闻网"}}';
-  const r2 = LT.LiveContext.parse(objTerms);
+  const r2 = LT.LiveContext.parse(objTerms, 'qwen');
   assert.equal(r2.phrases.ANN, '全日本新闻网');
+
+  const grouped = LT.LiveContext.asPromptContext({ background: '游戏直播', phrases: { 鈴原るる: '铃原露露', すずはらるる: '铃原露露' } });
+  assert.equal(grouped, '游戏直播\n专名参考：鈴原るる / すずはらるる → 铃原露露');
 });
 
 test('开播背景整理缓存：同视频跨刷新命中，超期自动失效，键不含明文凭据', async () => {
@@ -105,10 +135,13 @@ test('开播背景整理缓存：同视频跨刷新命中，超期自动失效�
   assert.equal(hit.generated.phrases.ゆに, 'YuNi');
   assert.equal(hit.generatorModel, 'm1');
 
-  // 更换整理模型或补充内容后键不同
+  // 更换整理模型、直播引擎或补充内容后键不同
   const changedKey = LT.LiveContext.cacheKey({ videoId: 'live-123', settings, metadataText: '标题：歌回', notes: '新补充', model: 'm1' });
+  const qwenKey = LT.LiveContext.cacheKey({ videoId: 'live-123', settings: { ...settings, liveProvider: 'qwen' }, metadataText: '标题：歌回', notes: '人名表', model: 'm1' });
   assert.notEqual(changedKey, key);
+  assert.notEqual(qwenKey, key);
   assert.equal(await LT.LiveContext.getCached(changedKey), null);
+  assert.equal(await LT.LiveContext.getCached(qwenKey), null);
 
   // 超过 24 小时后自动失效
   now += 25 * 60 * 60 * 1000;
