@@ -1,6 +1,6 @@
 /**
- * 设置页总控：分区导航、字段绑定、翻译偏好、提示词预览与配置引导。
- * 文字模型卡片、字幕外观预览、导入导出分别在 options-providers.js / options-style.js / options-data.js。
+ * 设置页总控：分区导航、三分类模型/引擎管理（文字翻译模型 / 专用直播同传引擎 / 专用语音朗读引擎）、
+ * 连接管理、各功能独立选模、视频转写源与配置引导。
  */
 (() => {
   const LT = globalThis.LT;
@@ -10,20 +10,14 @@
   let saveTimer = null;
   let saveQueue = Promise.resolve();
   let pendingThemeRevision = null;
-  let currentPage = 'general', appearanceTab = 'caption', setupRevision = 0;
+  let currentPage = 'models', currentEngineTab = 'text', appearanceTab = 'caption', setupRevision = 0;
   const testedProviders = new Map();
 
-  const PAGES = ['live', 'video', 'text', 'speech', 'models', 'general', 'style', 'data', 'about'];
-  const PAGE_INFO = {
-    live: ['直播实时翻译', '直接抓取直播间播放器音频，实时生成双语字幕。'],
-    video: ['视频翻译', '面向点播视频与回放：先由云端转写或字幕轨获取原文，再整片翻译并本地缓存。'],
-    text: ['聊天与评论', '其它辅助功能：直播弹幕自动翻译与评论区按需翻译。'],
-    speech: ['划词与朗读', '其它辅助功能：全网右键划词翻译与日语／英语原文朗读。'],
-    models: ['API 与模型', '按「直播实时翻译 / 视频翻译 / 其它功能」分配接口与模型，并管理提供商连接。'],
-    general: ['语言与背景', '设定翻译方向，补充常用的人名与背景。'],
-    style: ['外观', '设置界面主题、字幕和评论／聊天译文的样式。'],
-    data: ['数据与备份', '管理字幕缓存，导入或导出设置。'],
-    about: ['高级与关于', '查看诊断日志、开发工具和版本信息。'],
+  const PAGES = ['models', 'general', 'live', 'video', 'text', 'speech', 'style', 'data', 'about'];
+  const PAGE_TITLES = {
+    models: 'API 与模型', general: '语言与背景', live: '直播实时翻译',
+    video: '视频翻译', text: '聊天与评论', speech: '划词与朗读',
+    style: '外观', data: '数据与备份', about: '高级与关于',
   };
   const PAGE_KEY = 'lt-options-page';
   const TEXT_FIELDS = ['manualContext', 'videoAsrBaseUrl', 'videoAsrToken'];
@@ -42,27 +36,44 @@
       { code: '120', label: '120 秒' },
     ],
   };
-  const PURPOSES = [
-    { id: 'live', section: 'live', title: '实时音频翻译', tier: '实时流', tierTone: 'live', description: '从直播间播放器音频直接生成实时双语字幕。', icon: '实', kind: 'live', providerField: 'liveProviderId', stateId: 'liveSetupState', page: 'live' },
-    { id: 'context', section: 'live', title: '直播背景整理', tier: '高精度', tierTone: 'accuracy', description: '开播前从标题简介提炼背景和专名表，建议选理解力强的模型。', icon: '整', kind: 'text', providerField: 'liveContextProviderId', modelField: 'liveContextModel', stateId: 'contextSetupState', page: 'live' },
-    { id: 'subs', section: 'video', title: '视频翻译模型', tier: '高精度', tierTone: 'accuracy', description: '步骤 2：把云端转写或字幕轨原文整片翻译为目标语言，建议选上下文理解强的模型。', icon: '视', kind: 'text', providerField: 'subsProviderId', modelField: 'subsModel', stateId: 'subsSetupState', page: 'video' },
-    { id: 'comment', section: 'other', title: '评论翻译', tier: '均衡', tierTone: 'balanced', description: '按需翻译评论与回复，建议选速度与质量均衡的模型。', icon: '评', kind: 'text', providerField: 'commentProviderId', modelField: 'commentModel', stateId: 'commentSetupState', page: 'text' },
-    { id: 'selection', section: 'other', title: '划词翻译', tier: '均衡', tierTone: 'balanced', description: '翻译网页上选中的文字，建议选响应快的均衡模型。', icon: '划', kind: 'text', providerField: 'selectionProviderId', modelField: 'selectionModel', stateId: 'selectionSetupState', page: 'speech' },
-    { id: 'chat', section: 'other', title: '聊天弹幕', tier: '极速', tierTone: 'fast', description: '自动翻译滚动消息，推荐免费的 Chrome 本地翻译或极速轻量模型。', icon: '聊', kind: 'text', providerField: 'chatProviderId', modelField: 'chatModel', stateId: 'chatSetupState', page: 'text' },
-    { id: 'speech', section: 'other', title: '原文朗读', tier: '语音', tierTone: 'speech', description: '在划词浮窗朗读选中的日语或英语原文。', icon: '读', kind: 'speech', providerField: 'ttsProviderId', stateId: 'speechSetupState', page: 'speech' },
+
+  const TEXT_PURPOSES = [
+    { id: 'subs', title: '视频字幕', providerField: 'subsProviderId', modelField: 'subsModel', stateId: 'subsSetupState' },
+    { id: 'context', title: '直播背景整理', providerField: 'liveContextProviderId', modelField: 'liveContextModel', stateId: 'contextSetupState' },
+    { id: 'comment', title: '评论翻译', providerField: 'commentProviderId', modelField: 'commentModel', stateId: 'commentSetupState' },
+    { id: 'selection', title: '划词翻译', providerField: 'selectionProviderId', modelField: 'selectionModel', stateId: 'selectionSetupState' },
+    { id: 'chat', title: '直播弹幕', providerField: 'chatProviderId', modelField: 'chatModel', stateId: 'chatSetupState' },
   ];
-  const modelControls = [];
-  let pendingAddPurposeField = '';
+
+  const featureModels = [];
+  let liveQwenAccess = null;
+  let ttsGemAccess = null;
   let videoAsrAccess = null;
   let videoAsrTestRev = 0;
   let videoAsrTestController = null;
-  // 本页会话内的 VPS 实时状态：idle 未检测 / checking / ok / error；改地址或令牌即重置。
   let videoAsrLive = { state: 'idle', text: '未检测' };
   let videoAsrDefaultModel = '';
   let videoAsrAuthorized = true;
+
   const CHECK_FIELDS = ['autoStartLive', 'pauseOnAd', 'useMetadata', 'echoTargetLanguage', 'generateLiveContext',
     'autoShowCached', 'videoAsrSendContext', 'enableChatTranslation', 'enableCommentTranslation', 'autoTranslateComments'];
   const RANGE_FIELDS = ['metadataLimit', 'rotateSeconds', 'stabIdleMs', 'stabMaxChars'];
+
+  // ---------- 辅助查询 ----------
+
+  function providerName(provider) {
+    if (!provider) return '未选择服务商';
+    return provider.name || LT.PROVIDER_PRESETS.find(item => item.code === provider.preset)?.label || '自定义接口';
+  }
+
+  function fixedProvider(presetCode, createIfMissing = false) {
+    let found = settings.providers.find(p => p.preset === presetCode);
+    if (!found && createIfMissing) {
+      found = LT.Settings.newProvider({ preset: presetCode });
+      settings.providers.push(found);
+    }
+    return found;
+  }
 
   // ---------- 保存 ----------
 
@@ -81,35 +92,28 @@
     try {
       const tabs = await chrome.tabs.query({ url: ['https://www.youtube.com/*', 'https://m.youtube.com/*'] });
       for (const tab of tabs) {
-        if (tab.id != null) {
-          chrome.tabs
-            .sendMessage(tab.id, { type: LT.MSG.SETTINGS_CHANGED })
-            .catch(() => {});
-        }
+        if (tab.id != null) chrome.tabs.sendMessage(tab.id, { type: LT.MSG.SETTINGS_CHANGED }).catch(() => {});
       }
-    } catch (_) {
-      /* 没有打开的 YouTube 页面 */
-    }
+    } catch (_) { /* 无打开的 YouTube 标签页 */ }
   }
 
   function queueSave(patch) {
     Object.assign(settings, patch);
     if (Object.hasOwn(patch, 'uiTheme')) pendingThemeRevision = LT.UITheme.apply(settings.uiTheme);
+    renderLiveEngine();
+    renderSpeechEngine();
     renderLiveProvider();
     renderVideoAsr();
     renderVideoAsrModels();
     speech.render?.();
     renderPreview();
-    renderProviderSelect();
-    renderPurposeSummaries();
+    renderFeatureModels();
     renderSetup();
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       const snapshot = { ...settings };
       const themeRevision = pendingThemeRevision;
       saveQueue = saveQueue.then(async () => {
-        // 不要用返回值覆盖 settings：场景与接口配置卡片的事件闭包持有当前这些对象引用，
-        // 换成存储里反序列化出来的新对象后，下一次输入就会写丢。
         try {
           const saved = await LT.Settings.save(snapshot);
           if (themeRevision !== null && pendingThemeRevision === themeRevision) {
@@ -140,7 +144,6 @@
     $('qwenModeHint').classList.toggle('hidden', snapshot.liveProvider !== 'qwen');
   }
 
-  /** 导入 / 恢复默认：整体写入后重载页面，所有卡片重新建立。 */
   async function replaceSettings(next) {
     clearTimeout(saveTimer);
     await LT.Settings.save(next);
@@ -148,68 +151,73 @@
     location.reload();
   }
 
-  // ---------- 分区导航 ----------
+  // ---------- 分区导航与三分类引擎 Tab ----------
+
+  function selectEngineTab(tabName) {
+    currentEngineTab = ['text', 'live', 'speech'].includes(tabName) ? tabName : 'text';
+    for (const [kind, tabId, panelId] of [
+      ['text', 'tabModelsText', 'panelModelsText'],
+      ['live', 'tabModelsLive', 'panelModelsLive'],
+      ['speech', 'tabModelsSpeech', 'panelModelsSpeech'],
+    ]) {
+      const active = kind === currentEngineTab;
+      $(tabId).setAttribute('aria-selected', String(active));
+      $(panelId).hidden = !active;
+    }
+    if (currentEngineTab === 'text') providers.render();
+    if (currentEngineTab === 'live') {
+      $(settings.liveProviderId === fixedProvider('qwen-live').id ? 'liveQwenConnection' : 'liveGeminiConnection').open = true;
+      renderLiveEngine();
+      liveQwenAccess?.refresh();
+    }
+    if (currentEngineTab === 'speech') {
+      $('panelModelsSpeech').querySelector('details').open = true;
+      renderSpeechEngine();
+      ttsGemAccess?.refresh();
+    }
+  }
 
   function showPage(name) {
-    let [page, serviceTab, purposeId] = name.split('/');
-    // 旧聊天接口页已并入聊天功能页，保留已有书签的入口。
-    if (page === 'models' && serviceTab === 'chat') {
+    let [page, subRoute, purposeId] = (name || '').split('/');
+    // 旧版功能分配链接直接定位到实际功能页。
+    const legacy = page === 'models' && subRoute === 'purpose';
+    const target = legacy && ($(`purpose-${purposeId}`) || $(`${purposeId}Engine`));
+    if (target) {
+      page = target.closest('.page').dataset.page;
+      history.replaceState(null, '', `#${page}`);
+    }
+    if (page === 'models' && subRoute === 'chat') {
       page = 'text';
       history.replaceState(null, '', '#text');
     }
     if (!PAGES.includes(page)) {
-      try {
-        page = localStorage.getItem(PAGE_KEY) || 'live';
-      } catch (_) {
-        page = 'live';
-      }
-      if (!PAGES.includes(page)) page = 'live';
+      try { page = localStorage.getItem(PAGE_KEY) || 'models'; }
+      catch (_) { page = 'models'; }
+      if (!PAGES.includes(page)) page = 'models';
     }
     const previousPage = currentPage;
     for (const el of document.querySelectorAll('.page')) el.classList.toggle('active', el.dataset.page === page);
-    $('pageTitle').textContent = PAGE_INFO[page][0];
-    $('pageDescription').textContent = PAGE_INFO[page][1];
-    $('pageDescription').hidden = !PAGE_INFO[page][1];
+    $('pageTitle').textContent = PAGE_TITLES[page];
     currentPage = page;
     $('mobilePageSelect').value = page;
     document.querySelector('.pages').dataset.pageActive = page;
-    // 离开视频页作废进行中的探活；进入时静默探活一次。
+
     if (page !== 'video' && videoAsrTestController) invalidateVideoAsrTest();
     if (page === 'video' && previousPage !== 'video') probeVideoAsr(true);
+
     for (const a of document.querySelectorAll('.nav a')) {
       if (a.getAttribute('href') !== `#${page}`) { a.removeAttribute('aria-current'); continue; }
       a.setAttribute('aria-current', 'page');
       $('pageIcon').replaceChildren(a.querySelector('svg').cloneNode(true));
       document.querySelector('.pages').dataset.hue = a.dataset.hue;
     }
-    try {
-      localStorage.setItem(PAGE_KEY, page);
-    } catch (_) {
-      /* 无痕模式等 */
-    }
-    if (page === 'style') showAppearance(appearanceTab); // 隐藏时容器宽度为 0，显示后重算字号
+    try { localStorage.setItem(PAGE_KEY, page); } catch (_) { /* 无痕模式 */ }
+
+    if (page === 'style') showAppearance(appearanceTab);
     if (page === 'data') renderCache();
     if (page === 'about') dataUI.refreshLogs();
-    if (page === 'models') {
-      const providersVisible = ['providers', 'text', 'live', 'speech'].includes(serviceTab);
-      $('purposePage').hidden = providersVisible;
-      $('providerPage').hidden = !providersVisible;
-      $('purposeTab').setAttribute('aria-selected', String(!providersVisible));
-      $('providerTab').setAttribute('aria-selected', String(providersVisible));
-      if (providersVisible) providers.render();
-      if (['text', 'live', 'speech'].includes(serviceTab)) {
-        const provider = settings.providers.find(item => item.kind === serviceTab);
-        if (provider) providers.edit(provider.id);
-        history.replaceState(null, '', '#models/providers');
-      }
-      const purpose = serviceTab === 'purpose' ? PURPOSES.find(item => item.id === purposeId) : null;
-      for (const row of document.querySelectorAll('.purpose-row')) row.classList.toggle('targeted', row.id === `purpose-${purpose?.id}`);
-      if (purpose) requestAnimationFrame(() => {
-        const row = $(`purpose-${purpose.id}`);
-        row.scrollIntoView({ block: 'center' });
-        row.focus({ preventScroll: true });
-      });
-    }
+    if (page === 'models') selectEngineTab(subRoute);
+    if (target) requestAnimationFrame(() => (target.querySelector('select') || target).focus());
     renderSetup();
   }
 
@@ -225,17 +233,16 @@
     else textStyle.selectScope(appearanceTab);
   }
 
-  // ---------- 子模块 ----------
+  // ---------- 子模块挂载 ----------
 
   const providers = LT.OptionsUI.mountProviders({
     box: $('providers'),
     list: $('providerList'),
     picker: $('providerPicker'),
+    title: $('providerTitle'),
     settings: () => settings,
     save: () => queueSave({}),
-    onCatalogChange: () => refreshModelControls(),
     onTest: ({ providerId, signature, settingsSignature, ok }) => {
-      // 迟到的生成结果只能验证实际使用过的配置，不能把后来编辑的地址或模型标为通过。
       try {
         const snapshot = LT.Settings.normalize(settings);
         if (settingsSignature !== LT.OptionsUI.providerSignature(snapshot, providerId)) return;
@@ -254,13 +261,19 @@
       } catch (_) { /* 已作废的测试结果 */ }
     },
   });
+
   const style = LT.OptionsUI.mountStyle({ $, settings: () => settings, save: queueSave });
   const textStyle = LT.OptionsUI.mountTextStyle({ $, settings: () => settings, save: queueSave });
-  const speech = LT.OptionsUI.mountSpeech({ $, settings: () => settings, save: queueSave, flush: async () => {
-    clearTimeout(saveTimer);
-    await saveQueue;
-    await LT.Settings.save({ ...settings });
-  } });
+  const speech = LT.OptionsUI.mountSpeech({
+    $,
+    settings: () => settings,
+    save: queueSave,
+    flush: async () => {
+      clearTimeout(saveTimer);
+      await saveQueue;
+      await LT.Settings.save({ ...settings });
+    },
+  });
   const dataUI = LT.OptionsUI.mountData({
     $,
     settings: () => settings,
@@ -268,305 +281,302 @@
     version: chrome.runtime.getManifest().version,
   });
 
-  // ---------- 集中分配各功能的接口和模型 ----------
+  // ---------- 直播引擎 ----------
 
-  function providerName(provider) {
-    return provider.name || LT.PROVIDER_PRESETS.find(item => item.code === provider.preset)?.label || '自定义 API';
-  }
-
-  function renderProviderSelect() {
-    for (const purpose of PURPOSES) {
-      const el = $(`purposeProvider-${purpose.providerField}`);
-      el.replaceChildren();
-      if (purpose.id === 'chat') {
-        const local = document.createElement('option');
-        const noMobileLocal = globalThis.navigator?.userAgent?.includes?.('Android') && !globalThis.Translator?.create;
-        local.value = 'local';
-        local.textContent = noMobileLocal
-          ? 'Chrome 本地翻译（手机内核不支持，请选云端接口）'
-          : 'Chrome 本地翻译（免费·低延迟）';
-        if (noMobileLocal && settings.chatProviderId !== 'local') local.disabled = true;
-        el.appendChild(local);
-      }
-      for (const provider of settings.providers) {
-        if (provider.kind !== purpose.kind) continue;
-        if (provider.enabled === false && provider.id !== settings[purpose.providerField]) continue;
-        const option = document.createElement('option');
-        option.value = provider.id;
-        option.textContent = `${providerName(provider)}${provider.enabled === false ? '（已停用）' : ''}`;
-        option.disabled = provider.enabled === false;
-        el.appendChild(option);
-      }
-      const addOption = document.createElement('option');
-      addOption.value = '__add__';
-      addOption.textContent = '＋ 添加新的提供商…';
-      el.appendChild(addOption);
-      el.value = settings[purpose.providerField];
-      el.title = el.selectedOptions[0]?.textContent || '';
-    }
-  }
-
-  function renderPurposeSummaries() {
-    for (const purpose of PURPOSES) {
-      const node = document.querySelector(`[data-purpose-summary="${purpose.id}"]`);
-      const id = settings[purpose.providerField];
-      if (purpose.id === 'chat' && id === 'local') {
-        node.textContent = 'Chrome 本地翻译';
-        continue;
-      }
-      const provider = settings.providers.find(item => item.id === id);
-      const name = provider ? `${providerName(provider)}${provider.enabled === false ? '（已停用）' : ''}` : '未选择接口';
-      node.textContent = purpose.modelField ? `${name} · ${settings[purpose.modelField] || '未选择模型'}` : name;
-    }
-  }
-
-  function mountModelControl(host, purpose) {
-    const field = purpose.modelField;
-    const input = document.createElement('input');
-    input.type = 'text'; input.id = `${host.id}-input`;
-    input.setAttribute('aria-label', `${purpose.title}使用的模型`);
-    input.placeholder = '选择或填写模型 ID';
-    input.value = settings[field];
-    const picker = LT.OptionsUI.modelPicker(input, `choices-${host.id}`, value => {
-      settings[field] = value.trim();
-      queueSave({});
-      refreshApplyButtons();
+  function mountLiveEngine() {
+    $('liveEngine').addEventListener('change', event => {
+      const provider = fixedProvider(event.target.value);
+      provider.enabled = true;
+      queueSave({ liveProviderId: provider.id });
     });
-    host.appendChild(picker.root);
-    modelControls.push({ input, picker, field, providerField: purpose.providerField });
+
+    $('liveGeminiApiKey').addEventListener('input', () => {
+      const p = fixedProvider('gemini-live');
+      if (!p) return;
+      p.apiKey = $('liveGeminiApiKey').value;
+      queueSave({});
+      providers.render();
+    });
+
+    $('liveGeminiBaseUrl').addEventListener('input', () => {
+      const p = fixedProvider('gemini-live');
+      if (!p) return;
+      p.baseUrl = $('liveGeminiBaseUrl').value;
+      queueSave({});
+    });
+    $('liveGeminiBaseUrl').addEventListener('blur', () => {
+      const p = fixedProvider('gemini-live');
+      if (!p) return;
+      const normalized = LT.Settings.normalizeProvider(p).baseUrl;
+      p.baseUrl = normalized;
+      $('liveGeminiBaseUrl').value = normalized;
+      queueSave({});
+    });
+    $('resetLiveGeminiBaseUrl').addEventListener('click', () => {
+      const p = fixedProvider('gemini-live');
+      if (!p) return;
+      p.baseUrl = LT.DEFAULT_BASE_URL;
+      $('liveGeminiBaseUrl').value = LT.DEFAULT_BASE_URL;
+      queueSave({});
+    });
+
+    $('liveQwenApiKey').addEventListener('input', () => {
+      const p = fixedProvider('qwen-live');
+      if (!p) return;
+      p.apiKey = $('liveQwenApiKey').value;
+      queueSave({});
+    });
+    $('showLiveQwenKey').addEventListener('change', (e) => {
+      $('liveQwenApiKey').type = e.target.checked ? 'text' : 'password';
+    });
+    $('copyBailianKeyToLive').addEventListener('click', () => {
+      const bailianText = LT.Settings.providersFor(settings, 'text').find(p => p.preset === 'bailian' && p.apiKey);
+      const qwen = fixedProvider('qwen-live');
+      if (!bailianText || !qwen) return;
+      qwen.apiKey = bailianText.apiKey;
+      $('liveQwenApiKey').value = qwen.apiKey;
+      queueSave({});
+    });
+    $('liveQwenWorkspace').addEventListener('input', () => {
+      const p = fixedProvider('qwen-live');
+      if (!p) return;
+      p.workspaceHost = $('liveQwenWorkspace').value.trim().replace(/^wss?:\/\//i, '').replace(/\/$/, '');
+      queueSave({});
+      liveQwenAccess?.refresh();
+    });
+
+    liveQwenAccess = LT.OptionsUI.mountHostAccess({
+      container: $('liveQwenHostAccess'),
+      getTarget: () => ({
+        origins: ['<all_urls>'],
+        label: 'Chrome 所有网站权限（仅用于千问 WebSocket 握手注入认证头）',
+        scopeLabel: '千问握手权限',
+        button: '授权',
+        missingText: '扩展仅在连接千问时建立临时单标签页规则，连接成功后立即移除。',
+      }),
+    });
+
+    const gem = fixedProvider('gemini-live');
+    if (gem && gem.baseUrl && gem.baseUrl !== LT.DEFAULT_BASE_URL) {
+      $('liveGeminiProxyDetails').open = true;
+    }
+    renderLiveEngine();
   }
 
-  function refreshApplyButtons() {
-    for (const purpose of PURPOSES) {
-      if (!purpose.modelField) continue;
-      const btn = $(`purposeApply-${purpose.id}`);
-      if (!btn) continue;
-      const providerId = settings[purpose.providerField];
-      const model = settings[purpose.modelField];
-      btn.hidden = !providerId || providerId === 'local' || !model;
+  function renderLiveEngine() {
+    const gem = fixedProvider('gemini-live');
+    const qwen = fixedProvider('qwen-live');
+    $('liveEngine').value = LT.Settings.serviceProvider(settings, 'live').preset;
+
+    if (gem) {
+      if (document.activeElement !== $('liveGeminiApiKey')) $('liveGeminiApiKey').value = gem.apiKey || '';
+      if (document.activeElement !== $('liveGeminiBaseUrl')) $('liveGeminiBaseUrl').value = gem.baseUrl || LT.DEFAULT_BASE_URL;
+      const ownLiveKey = String(gem.apiKey || '').split(',').some(k => k.trim());
+      const sharedTextGem = LT.Settings.providersFor(settings, 'text').find(p => p.enabled !== false && p.apiType === 'gemini' && p.apiKey);
+      const hint = $('liveGeminiKeyReuseHint');
+      if (!ownLiveKey && sharedTextGem) {
+        hint.hidden = false;
+        hint.textContent = `正在使用「${providerName(sharedTextGem)}」的密钥`;
+      } else {
+        hint.hidden = true;
+      }
+    }
+    if (qwen) {
+      if (document.activeElement !== $('liveQwenApiKey')) $('liveQwenApiKey').value = qwen.apiKey || '';
+      if (document.activeElement !== $('liveQwenWorkspace')) $('liveQwenWorkspace').value = qwen.workspaceHost || '';
+      const bailianText = LT.Settings.providersFor(settings, 'text').find(p => p.preset === 'bailian' && p.apiKey);
+      $('copyBailianKeyToLive').hidden = Boolean(qwen.apiKey) || !bailianText;
     }
   }
 
-  function refreshModelControls(providerField) {
-    for (const control of modelControls) {
-      if (providerField && control.providerField !== providerField) continue;
-      const provider = settings.providers.find(p => p.id === settings[control.providerField]);
-      control.input.value = settings[control.field];
-      control.input.disabled = control.providerField === 'chatProviderId' && settings.chatProviderId === 'local';
-      control.picker.setItems(provider?.models || []);
+  // ---------- 朗读引擎与音色 ----------
+
+  function mountSpeechEngine() {
+    for (const [id, choices] of [['ttsMsJaVoice', LT.Selection.VOICES.ja], ['ttsMsEnVoice', LT.Selection.VOICES.en]]) {
+      const sel = $(id);
+      sel.replaceChildren();
+      for (const [val, label] of choices) {
+        const opt = document.createElement('option');
+        opt.value = val;
+        opt.textContent = label;
+        sel.appendChild(opt);
+      }
     }
-    $('purposeModel-chatModel').hidden = settings.chatProviderId === 'local';
-    $('purposeLocal-chat').hidden = settings.chatProviderId !== 'local';
+    const voiceSel = $('ttsGemVoice');
+    voiceSel.replaceChildren();
+    for (const voice of LT.Selection.VOICES.gemini) {
+      const opt = document.createElement('option');
+      opt.value = voice;
+      opt.textContent = voice;
+      voiceSel.appendChild(opt);
+    }
+
+    $('speechEngine').addEventListener('change', event => {
+      const provider = fixedProvider(event.target.value);
+      provider.enabled = true;
+      queueSave({ ttsProviderId: provider.id });
+    });
+
+    $('ttsMsJaVoice').addEventListener('change', (e) => {
+      const ms = fixedProvider('microsoft-tts');
+      if (ms) { ms.jaVoice = e.target.value; queueSave({}); }
+    });
+    $('ttsMsEnVoice').addEventListener('change', (e) => {
+      const ms = fixedProvider('microsoft-tts');
+      if (ms) { ms.enVoice = e.target.value; queueSave({}); }
+    });
+
+    $('ttsGemReuseKey').setAttribute('role', 'switch');
+    $('ttsGemReuseKey').addEventListener('change', (e) => {
+      const gem = fixedProvider('gemini-tts');
+      if (gem) { gem.reuseKey = e.target.checked; queueSave({}); }
+    });
+    $('ttsGemApiKey').addEventListener('input', (e) => {
+      const gem = fixedProvider('gemini-tts');
+      if (gem) { gem.apiKey = e.target.value; queueSave({}); }
+    });
+    $('showTtsGemKey').addEventListener('change', (e) => {
+      $('ttsGemApiKey').type = e.target.checked ? 'text' : 'password';
+    });
+    $('ttsGemModel').addEventListener('change', (e) => {
+      const gem = fixedProvider('gemini-tts');
+      if (gem) { gem.model = e.target.value; queueSave({}); }
+    });
+    $('ttsGemVoice').addEventListener('change', (e) => {
+      const gem = fixedProvider('gemini-tts');
+      if (gem) { gem.voice = e.target.value; queueSave({}); }
+    });
+    $('ttsGemBaseUrl').addEventListener('input', (e) => {
+      const gem = fixedProvider('gemini-tts');
+      if (gem) { gem.baseUrl = e.target.value.trim(); queueSave({}); ttsGemAccess?.refresh(); }
+    });
+    $('resetTtsGemBaseUrl').addEventListener('click', () => {
+      const gem = fixedProvider('gemini-tts');
+      if (!gem) return;
+      gem.baseUrl = LT.DEFAULTS.ttsGeminiBaseUrl;
+      $('ttsGemBaseUrl').value = gem.baseUrl;
+      queueSave({});
+      ttsGemAccess?.refresh();
+    });
+
+    ttsGemAccess = LT.OptionsUI.mountHostAccess({
+      container: $('ttsGemHostAccess'),
+      getUrl: () => fixedProvider('gemini-tts')?.baseUrl || LT.DEFAULTS.ttsGeminiBaseUrl,
+    });
+
+    const gem = fixedProvider('gemini-tts');
+    if (gem && gem.baseUrl && gem.baseUrl !== LT.DEFAULTS.ttsGeminiBaseUrl) {
+      $('ttsGemProxyDetails').open = true;
+    }
+    renderSpeechEngine();
+  }
+
+  function renderSpeechEngine() {
+    const ms = fixedProvider('microsoft-tts');
+    const gem = fixedProvider('gemini-tts');
+    $('speechEngine').value = LT.Settings.serviceProvider(settings, 'speech').preset;
+    const activeIsGemini = $('speechEngine').value === 'gemini-tts';
+    $('speechMicrosoftForm').hidden = activeIsGemini;
+    $('speechGeminiForm').hidden = !activeIsGemini;
+
+    if (ms) {
+      $('ttsMsJaVoice').value = ms.jaVoice || LT.DEFAULTS.ttsMicrosoftJaVoice;
+      $('ttsMsEnVoice').value = ms.enVoice || LT.DEFAULTS.ttsMicrosoftEnVoice;
+    }
+    if (gem) {
+      $('ttsGemReuseKey').checked = gem.reuseKey !== false;
+      $('ttsGemOwnKeyField').hidden = gem.reuseKey !== false;
+      if (document.activeElement !== $('ttsGemApiKey')) $('ttsGemApiKey').value = gem.apiKey || '';
+      if (document.activeElement !== $('ttsGemBaseUrl')) $('ttsGemBaseUrl').value = gem.baseUrl || LT.DEFAULTS.ttsGeminiBaseUrl;
+      $('ttsGemVoice').value = gem.voice || 'Kore';
+
+      const modelSel = $('ttsGemModel');
+      modelSel.replaceChildren();
+      const presets = LT.GEMINI_TTS_MODELS || [];
+      for (const item of presets) {
+        const opt = document.createElement('option');
+        opt.value = item.code;
+        opt.textContent = item.label;
+        modelSel.appendChild(opt);
+      }
+      const curModel = gem.model || LT.DEFAULTS.ttsGeminiModel;
+      if (curModel && !presets.some(item => item.code === curModel)) {
+        const customOpt = document.createElement('option');
+        customOpt.value = curModel;
+        customOpt.textContent = `${curModel}（保留自旧配置）`;
+        modelSel.appendChild(customOpt);
+      }
+      modelSel.value = curModel;
+    }
+  }
+
+  // ---------- 各功能页独立选模 ----------
+
+  function mountFeatureModels() {
+    for (const purpose of TEXT_PURPOSES) {
+      const host = $(`purpose-${purpose.id}`);
+      const field = (text, control, id) => {
+        const row = document.createElement('div');
+        row.className = 'form-row';
+        const label = document.createElement('label');
+        label.htmlFor = id;
+        label.textContent = text;
+        row.append(label, control);
+        host.appendChild(row);
+        return row;
+      };
+      const select = document.createElement('select');
+      select.id = `featureProvider-${purpose.id}`;
+      select.setAttribute('aria-label', `${purpose.title}使用的服务商`);
+      field(purpose.id === 'chat' ? '翻译方式' : '服务商', select, select.id);
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.id = `featureModel-${purpose.id}`;
+      input.placeholder = '选择或手填模型 ID';
+      input.setAttribute('aria-label', `${purpose.title}使用的模型`);
+      const picker = LT.OptionsUI.modelPicker(input, `choices-${purpose.id}`, value => {
+        settings.textPurposeModes[purpose.id] = 'custom';
+        queueSave({ [purpose.modelField]: value.trim().replace(/^models\//, '') });
+      });
+      const modelRow = field(purpose.id === 'context' ? '整理模型' : '翻译模型', picker.root, input.id);
+      select.addEventListener('change', () => {
+        const local = select.value === 'local';
+        const provider = local ? null : LT.Settings.provider(settings, select.value);
+        settings.textPurposeModes[purpose.id] = local ? 'local' : 'custom';
+        queueSave({ [purpose.providerField]: select.value, [purpose.modelField]: provider?.defaultModel || '' });
+      });
+      featureModels.push({ purpose, select, input, picker, modelRow });
+    }
+    renderFeatureModels();
+  }
+
+  function renderFeatureModels() {
+    const connections = LT.Settings.providersFor(settings, 'text');
+    const noLocal = navigator.userAgent.includes('Android') && !globalThis.Translator?.create;
     $('chatLocalState').hidden = settings.chatProviderId !== 'local';
     $('chatCloudState').hidden = settings.chatProviderId === 'local';
-    refreshApplyButtons();
-  }
-
-  function choosePurposeProvider(providerField, id) {
-    if (id === '__add__') {
-      $(`purposeProvider-${providerField}`).value = settings[providerField];
-      pendingAddPurposeField = providerField;
-      location.hash = '#models/providers';
-      showPage('models/providers');
-      $('addProvider').click();
-      return;
+    for (const { purpose, select, input, picker, modelRow } of featureModels) {
+      const id = settings[purpose.providerField];
+      select.replaceChildren();
+      if (purpose.id === 'chat') {
+        const local = new Option(noLocal ? '本地翻译（不可用）' : 'Chrome 本地翻译', 'local');
+        local.disabled = noLocal && id !== 'local';
+        select.add(local);
+      }
+      for (const p of connections) {
+        if (!p.enabled && id !== p.id) continue;
+        const option = new Option(providerName(p) + (p.enabled ? '' : '（已停用）'), p.id);
+        option.disabled = !p.enabled;
+        select.add(option);
+      }
+      select.value = id;
+      modelRow.hidden = id === 'local';
+      if (modelRow.hidden) continue;
+      const p = connections.find(item => item.id === id);
+      const presets = LT.PROVIDER_PRESETS.find(item => item.code === p.preset)?.models || [];
+      picker.setItems([...p.models, ...presets, settings[purpose.modelField]]);
+      if (document.activeElement !== input) input.value = settings[purpose.modelField];
     }
-    if (settings[providerField] === id) return;
-    settings[providerField] = id;
-    const purpose = PURPOSES.find(item => item.providerField === providerField);
-    if (purpose?.modelField) {
-      const provider = settings.providers.find(p => p.id === id);
-      if (id === 'local') settings[purpose.modelField] = '';
-      else if (provider?.models?.length === 1) settings[purpose.modelField] = provider.models[0];
-      else if (!provider?.models?.includes(settings[purpose.modelField])) settings[purpose.modelField] = '';
-    }
-    queueSave({});
-    refreshModelControls(providerField);
-  }
-
-  function applyTextPurposeToOthers(sourcePurpose, button) {
-    const providerId = settings[sourcePurpose.providerField];
-    const model = settings[sourcePurpose.modelField];
-    if (!providerId || providerId === 'local' || !model) return;
-    for (const purpose of PURPOSES) {
-      if (purpose.kind !== 'text' || purpose.id === sourcePurpose.id) continue;
-      if (purpose.id === 'chat' && settings.chatProviderId === 'local') continue;
-      settings[purpose.providerField] = providerId;
-      settings[purpose.modelField] = model;
-    }
-    queueSave({});
-    refreshModelControls();
-    const prev = button.textContent;
-    button.textContent = '✓ 已套用到其余文字项';
-    setTimeout(() => { button.textContent = prev; }, 1400);
-  }
-
-  function mountPurposeAssignments() {
-    const box = $('purposeAssignments');
-    const SECTIONS = {
-      live: { label: '一、直播实时翻译', hue: 'red' },
-      video: { label: '二、视频翻译', hue: 'violet' },
-      other: { label: '三、其它功能', hue: 'green' },
-    };
-    let lastSection = '';
-    let currentCard = null;
-    for (const purpose of PURPOSES) {
-      if (purpose.section !== lastSection) {
-        const info = SECTIONS[purpose.section];
-        const sectionWrap = document.createElement('section');
-        sectionWrap.className = 'purpose-section';
-        const group = document.createElement('div');
-        group.className = 'purpose-group';
-        group.dataset.section = purpose.section;
-        group.dataset.hue = info.hue;
-        const dot = document.createElement('span');
-        dot.className = 'purpose-group-dot';
-        dot.setAttribute('aria-hidden', 'true');
-        group.append(dot, info.label);
-        currentCard = document.createElement('div');
-        currentCard.className = 'purpose-section-card';
-        sectionWrap.append(group, currentCard);
-        box.appendChild(sectionWrap);
-        lastSection = purpose.section;
-        if (purpose.section === 'video') {
-          const asrRow = document.createElement('div');
-          asrRow.className = 'purpose-row purpose-row-asr';
-          asrRow.id = 'purpose-video-asr';
-          const asrIdentity = document.createElement('div');
-          asrIdentity.className = 'purpose-identity';
-          const asrIcon = document.createElement('span');
-          asrIcon.className = 'purpose-icon';
-          asrIcon.setAttribute('aria-hidden', 'true');
-          asrIcon.textContent = '转';
-          const asrCopy = document.createElement('div');
-          const asrTitle = document.createElement('div');
-          asrTitle.className = 'purpose-title';
-          asrTitle.append('云端音频转写（VPS）');
-          const asrTier = document.createElement('span');
-          asrTier.className = 'purpose-tier';
-          asrTier.textContent = '步骤 1';
-          asrTitle.append(asrTier);
-          asrCopy.append(asrTitle);
-          asrIdentity.append(asrIcon, asrCopy);
-          const asrControls = document.createElement('div');
-          asrControls.className = 'purpose-asr-summary';
-          const asrSummaryLine = document.createElement('div');
-          asrSummaryLine.className = 'purpose-asr-line';
-          const asrSummary = document.createElement('strong');
-          asrSummary.id = 'purposeVideoAsrSummary';
-          const asrLive = document.createElement('span');
-          asrLive.id = 'purposeVideoAsrLive';
-          asrLive.className = 'asr-live-state compact';
-          asrSummaryLine.append(asrSummary, asrLive);
-          const asrNote = document.createElement('span');
-          asrNote.id = 'purposeVideoAsrMeta';
-          asrNote.className = 'purpose-description';
-          asrControls.append(asrSummaryLine, asrNote);
-          const asrState = document.createElement('span');
-          asrState.id = 'purposeState-video-asr';
-          asrState.className = 'purpose-state';
-          const asrFooter = document.createElement('div');
-          asrFooter.className = 'purpose-footer-links';
-          const asrLink = document.createElement('a');
-          asrLink.className = 'purpose-settings-link';
-          asrLink.href = '#video';
-          asrLink.textContent = '配置原文来源与 VPS ›';
-          asrFooter.appendChild(asrLink);
-          asrRow.append(asrIdentity, asrControls, asrState, asrFooter);
-          currentCard.appendChild(asrRow);
-        }
-      }
-      const row = document.createElement('div');
-      row.className = 'purpose-row';
-      row.dataset.kind = purpose.kind;
-      row.id = `purpose-${purpose.id}`;
-      row.tabIndex = -1;
-      const identity = document.createElement('div');
-      identity.className = 'purpose-identity';
-      const icon = document.createElement('span');
-      icon.className = 'purpose-icon'; icon.setAttribute('aria-hidden', 'true'); icon.textContent = purpose.icon;
-      const copy = document.createElement('div');
-      const title = document.createElement('div');
-      title.className = 'purpose-title';
-      title.append(purpose.title);
-      if (purpose.tier) {
-        const tier = document.createElement('span');
-        tier.className = 'purpose-tier';
-        tier.dataset.tier = purpose.tierTone;
-        tier.textContent = purpose.tier;
-        title.appendChild(tier);
-      }
-      if (purpose.description) {
-        const tip = document.createElement('span');
-        tip.className = 'info-tip';
-        tip.tabIndex = 0;
-        tip.setAttribute('data-tip', purpose.description);
-        title.appendChild(tip);
-      }
-      copy.append(title); identity.append(icon, copy);
-      const controls = document.createElement('div');
-      controls.className = 'purpose-controls';
-      const serviceBox = document.createElement('div');
-      const serviceLabel = document.createElement('label');
-      serviceLabel.className = 'purpose-control-label sr-only';
-      serviceLabel.htmlFor = `purposeProvider-${purpose.providerField}`;
-      serviceLabel.textContent = '接口';
-      const service = document.createElement('select');
-      service.id = `purposeProvider-${purpose.providerField}`;
-      service.addEventListener('change', () => choosePurposeProvider(purpose.providerField, service.value));
-      serviceBox.append(serviceLabel, service); controls.appendChild(serviceBox);
-      const modelControl = document.createElement('div');
-      if (purpose.modelField) {
-        const modelLabel = document.createElement('label');
-        modelLabel.className = 'purpose-control-label sr-only';
-        modelLabel.htmlFor = `purposeModel-${purpose.modelField}-input`;
-        modelLabel.textContent = '模型';
-        const modelBox = document.createElement('div');
-        modelBox.id = `purposeModel-${purpose.modelField}`;
-        mountModelControl(modelBox, purpose);
-        modelControl.append(modelLabel, modelBox);
-        if (purpose.id === 'chat') {
-          const localNote = document.createElement('div');
-          localNote.id = 'purposeLocal-chat'; localNote.className = 'purpose-description purpose-fixed-note';
-          localNote.textContent = '免模型 · 不耗 API 额度';
-          modelControl.appendChild(localNote);
-        }
-      } else {
-        modelControl.className = 'purpose-description purpose-fixed-note';
-        modelControl.textContent = purpose.kind === 'live' ? '内置实时音频模型' : '音色在提供商中设置';
-      }
-      controls.appendChild(modelControl);
-      const state = document.createElement('span');
-      state.id = `purposeState-${purpose.id}`; state.className = 'purpose-state';
-      const footerLinks = document.createElement('div');
-      footerLinks.className = 'purpose-footer-links';
-      const link = document.createElement('a');
-      link.className = 'purpose-settings-link'; link.href = '#models/providers';
-      link.textContent = '配置接口 ›';
-      link.addEventListener('click', () => {
-        const id = settings[purpose.providerField];
-        if (id && id !== 'local') providers.edit(id);
-      });
-      footerLinks.appendChild(link);
-      if (purpose.modelField) {
-        const applyBtn = document.createElement('button');
-        applyBtn.type = 'button';
-        applyBtn.id = `purposeApply-${purpose.id}`;
-        applyBtn.className = 'purpose-apply-others ghost small';
-        applyBtn.textContent = '套用到其余文字项';
-        applyBtn.title = '将该接口与模型一键应用到其余云端文字功能（不改变已设为本地翻译的弹幕）';
-        applyBtn.addEventListener('click', () => applyTextPurposeToOthers(purpose, applyBtn));
-        footerLinks.appendChild(applyBtn);
-      }
-      const featureLink = document.createElement('a');
-      featureLink.className = 'purpose-feature-link';
-      featureLink.href = `#${purpose.page}`;
-      featureLink.textContent = `${PAGE_INFO[purpose.page][0]} ›`;
-      footerLinks.appendChild(featureLink);
-      row.append(identity, controls, state, footerLinks);
-      currentCard.appendChild(row);
-    }
-    renderProviderSelect(); refreshModelControls(); renderPurposeSummaries();
   }
 
   // ---------- 视频翻译：步骤 1 原文获取与 VPS 云端转写 ----------
@@ -586,24 +596,10 @@
     renderVideoAsrModels();
   }
 
-  /** 设置页状态栏与「功能分配」卡片共用同一份实时状态。 */
   function renderVideoAsrLive() {
     const bar = $('videoAsrTestState');
     bar.textContent = videoAsrLive.text;
     bar.setAttribute('data-state', videoAsrLive.state);
-    const chip = $('purposeVideoAsrLive');
-    if (!chip) return;
-    const mode = settings.videoTranscriptMode || 'auto';
-    const hasUrl = Boolean(String(settings.videoAsrBaseUrl || '').trim());
-    const [state, text] = mode === 'youtube' || !hasUrl ? ['idle', '']
-      : !videoAsrAuthorized ? ['warn', '待授权']
-      : videoAsrLive.state === 'ok' ? ['ok', `在线 · ${videoAsrLive.ms} ms`]
-      : videoAsrLive.state === 'error' ? ['error', '断线']
-      : videoAsrLive.state === 'checking' ? ['checking', '检测中…'] : ['idle', '未检测'];
-    chip.textContent = text;
-    chip.setAttribute('data-state', state);
-    chip.title = videoAsrLive.state === 'error' ? videoAsrLive.text : '';
-    chip.hidden = !text;
   }
 
   function videoAsrModelName(snapshot) {
@@ -638,7 +634,6 @@
         : models.length ? '' : '点「连接并获取模型」从 VPS 同步可用模型。');
   }
 
-  /** 优先用 LT.VpsAsr；未注入时直接请求 /health 与 /api/models。 */
   async function fetchVideoAsrInfo({ baseUrl, token, signal }) {
     if (LT.VpsAsr?.fetchServerInfo) return LT.VpsAsr.fetchServerInfo({ baseUrl, token, signal, timeoutMs: 12000 });
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
@@ -656,7 +651,6 @@
     return { ok: true, version: health.version || '', defaultModel: data.defaultModel || '', models };
   }
 
-  /** silent：进入视频页时的静默探活，只在域名已授权时发请求，绝不弹权限窗。 */
   async function probeVideoAsr(silent) {
     if (settings.videoTranscriptMode === 'youtube') return;
     const baseUrl = String(settings.videoAsrBaseUrl || '').trim().replace(/\/+$/, '');
@@ -712,13 +706,12 @@
   }
 
   function renderVideoAsr() {
-    const mode = settings.videoTranscriptMode || 'auto';
+    const mode = settings.videoTranscriptMode || 'youtube';
     const isYoutubeOnly = mode === 'youtube';
     for (const btn of document.querySelectorAll('#videoTranscriptModes [data-transcript-mode]')) {
       btn.setAttribute('aria-checked', String(btn.dataset.transcriptMode === mode));
     }
     if ($('videoAsrConfig')) $('videoAsrConfig').hidden = isYoutubeOnly;
-    if ($('videoAsrDisabledNote')) $('videoAsrDisabledNote').hidden = !isYoutubeOnly;
   }
 
   function mountVideoAsr() {
@@ -736,15 +729,9 @@
         head.className = 'transcript-mode-head';
         const name = document.createElement('strong');
         name.textContent = item.label;
-        const badge = document.createElement('span');
-        badge.className = 'transcript-mode-badge';
-        badge.dataset.mode = item.code;
-        badge.textContent = item.badge;
-        head.append(name, badge);
-        const desc = document.createElement('span');
-        desc.className = 'transcript-mode-desc';
-        desc.textContent = item.description;
-        card.append(head, desc);
+        head.appendChild(name);
+        card.appendChild(head);
+        card.title = item.description;
         card.addEventListener('click', () => {
           if (settings.videoTranscriptMode === item.code) return;
           invalidateVideoAsrTest();
@@ -775,6 +762,8 @@
     renderVideoAsrLive();
   }
 
+  // ---------- 配置状态检查与引导 ----------
+
   async function renderSetup() {
     const revision = ++setupRevision;
     const snapshot = LT.Settings.normalize(settings);
@@ -786,85 +775,99 @@
       if (!checks.has(key)) checks.set(key, chrome.permissions.contains({ origins: state.origins }).catch(() => false));
       return { ...state, authorized: await checks.get(key) };
     }
+
     const purposes = [
-      ['liveSetupState', '实时翻译', describe(snapshot, 'live', snapshot.liveProviderId), snapshot.liveProviderId],
-      ['contextSetupState', 'AI 整理', describe(snapshot, 'text', snapshot.liveContextProviderId, snapshot.liveContextModel), snapshot.liveContextProviderId, snapshot.liveContextModel],
-      ['subsSetupState', '整片字幕', describe(snapshot, 'text', snapshot.subsProviderId, snapshot.subsModel), snapshot.subsProviderId, snapshot.subsModel],
-      ['selectionSetupState', '划词翻译', describe(snapshot, 'text', snapshot.selectionProviderId, snapshot.selectionModel), snapshot.selectionProviderId, snapshot.selectionModel],
-      ['commentSetupState', '评论翻译', describe(snapshot, 'text', snapshot.commentProviderId, snapshot.commentModel), snapshot.commentProviderId, snapshot.commentModel],
-      ['speechSetupState', '原文朗读', describe(snapshot, 'speech', snapshot.ttsProviderId), snapshot.ttsProviderId],
+      ['liveSetupState', '直播引擎', describe(snapshot, 'live', snapshot.liveProviderId), snapshot.liveProviderId, '', '#models/live'],
+      ['contextSetupState', 'AI 整理', describe(snapshot, 'text', snapshot.liveContextProviderId, snapshot.liveContextModel), snapshot.liveContextProviderId, snapshot.liveContextModel, '#models/text'],
+      ['subsSetupState', '视频翻译', describe(snapshot, 'text', snapshot.subsProviderId, snapshot.subsModel), snapshot.subsProviderId, snapshot.subsModel, '#models/text'],
+      ['selectionSetupState', '划词翻译', describe(snapshot, 'text', snapshot.selectionProviderId, snapshot.selectionModel), snapshot.selectionProviderId, snapshot.selectionModel, '#models/text'],
+      ['commentSetupState', '评论翻译', describe(snapshot, 'text', snapshot.commentProviderId, snapshot.commentModel), snapshot.commentProviderId, snapshot.commentModel, '#models/text'],
+      ['speechSetupState', '语音朗读', describe(snapshot, 'speech', snapshot.ttsProviderId), snapshot.ttsProviderId, '', '#models/speech'],
       ['chatSetupState', '聊天弹幕', snapshot.chatProviderId === 'local' ? { complete: true, origins: [], missing: [] }
-        : describe(snapshot, 'text', snapshot.chatProviderId, snapshot.chatModel), snapshot.chatProviderId, snapshot.chatModel],
+        : describe(snapshot, 'text', snapshot.chatProviderId, snapshot.chatModel), snapshot.chatProviderId, snapshot.chatModel, '#models/text'],
     ];
-    const states = await Promise.all(purposes.map(async ([id, label, state, providerId, model]) => [id, label, await permission(state), providerId, model]));
-    const allProfiles = await Promise.all(snapshot.providers.map(p => permission(describe(snapshot, p.kind, p.id, null))));
+
+    const states = await Promise.all(purposes.map(async ([id, label, state, providerId, model, route]) => [id, label, await permission(state), providerId, model, route]));
     const asrState = await permission(LT.OptionsUI.videoAsrState(snapshot));
     if (revision !== setupRevision) return;
+
     const editingId = $('providerPicker').value;
-    const editingIndex = snapshot.providers.findIndex(p => p.id === editingId);
-    if (editingIndex >= 0) states.push(['providerSetupState', '当前提供商', allProfiles[editingIndex], editingId]);
+    const editingProvider = snapshot.providers.find(p => p.id === editingId && p.kind === 'text');
+    if (editingProvider) {
+      const editState = await permission(describe(snapshot, 'text', editingProvider.id, editingProvider.defaultModel));
+      if (revision !== setupRevision) return;
+      const pNode = $('providerSetupState');
+      pNode.textContent = !editState.complete ? `缺少 ${editState.missing.join('、')}`
+        : editState.authorized === false ? '请授权访问接口域名' : '';
+      pNode.dataset.state = (!editState.complete || editState.authorized === false) ? 'missing' : 'ready';
+    }
+
     const ready = state => state.complete && state.authorized !== false;
-    for (const [id, label, state, providerId, model] of states) {
+    const isTested = (providerId, model) => Boolean(providerId && model &&
+      testedProviders.get(`${providerId}/${model}`) === LT.OptionsUI.providerSignature(snapshot, providerId));
+
+    const liveState = states[0][2], speechState = states[5][2];
+    // 接口状态按连接分别检查，不能借用当前启用的引擎状态。
+    const connections = [
+      ['geminiLiveState', 'live', 'gemini-live'], ['qwenLiveState', 'live', 'qwen-live'],
+      ['geminiSpeechState', 'speech', 'gemini-tts'],
+    ];
+    const statuses = await Promise.all(connections.map(([, kind, preset]) =>
+      permission(describe(snapshot, kind, fixedProvider(preset).id))));
+    if (revision !== setupRevision) return;
+    connections.forEach(([id], i) => {
+      const state = statuses[i];
       const node = $(id);
+      node.textContent = !state.complete ? '待配置' : state.authorized === false ? '待授权' : '已配置';
+      node.dataset.tone = ready(state) ? 'ok' : '';
+    });
+
+    // 各功能页状态条
+    for (const [id, label, state, providerId, model, route] of states) {
+      const node = $(id);
+      if (!node) continue;
       node.replaceChildren();
-      if (id === 'providerSetupState') {
-        const profile = snapshot.providers.find(provider => provider.id === providerId);
-        node.textContent = !state.complete ? `当前接口尚缺${state.missing.join('、')}。`
-          : state.authorized === false ? '接口域名尚未授权，请在地址下方授权。'
-          : profile.kind === 'text' ? '连接信息已填写；可获取模型列表或逐个测试模型。'
-          : profile.preset === 'microsoft-tts' ? '微软接口无需 Key，可直接试听。' : '配置已填写，到功能页面验证实际可用性。';
-        node.dataset.state = !ready(state) ? 'missing' : 'ready';
-        continue;
-      }
-      const message = !state.complete ? `尚缺${state.missing.join('、')}` : state.authorized === false ? '尚需浏览器授权'
-        : providerId && model && snapshot.providers.find(profile => profile.id === providerId)?.kind === 'text'
-          && testedProviders.get(`${providerId}/${model}`) === LT.OptionsUI.providerSignature(snapshot, providerId) ? '本次生成测试通过'
-        : id === 'chatSetupState' && providerId === 'local' ? 'Chrome 本地翻译，在弹窗准备语言包'
-        : id === 'speechSetupState' && snapshot.ttsProvider === 'microsoft' ? '微软接口无需 Key，可直接试听' : '已配置，实际可用性需测试';
+      const tested = isTested(providerId, model);
+      const message = !state.complete ? `尚缺${state.missing.join('、')}`
+        : state.authorized === false ? '尚需浏览器域名授权'
+        : tested ? '本次翻译生成测试通过'
+        : '已就绪';
       node.textContent = `${label}：${message}`;
-      node.dataset.state = !ready(state) ? 'missing' : message === '本次生成测试通过' ? 'tested' : 'ready';
-      const purpose = PURPOSES.find(item => item.stateId === id);
-      const purposeState = $(`purposeState-${purpose.id}`);
-      purposeState.textContent = message;
-      purposeState.dataset.state = node.dataset.state;
-      $(`purpose-${purpose.id}`).querySelector('.purpose-settings-link').hidden = !providerId || providerId === 'local';
+      node.dataset.state = !ready(state) ? 'missing' : tested ? 'tested' : 'ready';
       if (!ready(state)) {
         const link = document.createElement('a');
-        const connectionMissing = state.missing.some(value => value !== '模型');
-        link.href = connectionMissing ? '#models/providers' : `#models/purpose/${purpose.id}`; link.textContent = '去配置';
-        if (connectionMissing) link.addEventListener('click', () => { if (providerId) providers.edit(providerId); });
+        link.href = route;
+        link.textContent = '去配置';
+        if (route === '#models/text' && providerId && providerId !== 'local') {
+          link.addEventListener('click', () => providers.edit(providerId));
+        }
         node.append(' · ', link);
       }
     }
 
-    // 同步视频翻译两阶段概览与 VPS 状态
+    // 视频页两步徽章
     const modeInfo = LT.VIDEO_TRANSCRIPT_MODES.find(m => m.code === asrState.mode) || LT.VIDEO_TRANSCRIPT_MODES[0];
     let asrHost = '';
     try { if (snapshot.videoAsrBaseUrl) asrHost = new URL(snapshot.videoAsrBaseUrl).host; } catch (_) { asrHost = snapshot.videoAsrBaseUrl; }
-    let asrBadgeText = '', asrTone = 'ready', asrSummaryText = '', asrStateMsg = '';
+    let asrBadgeText = '', asrTone = 'ready', asrStateMsg = '';
     if (asrState.mode === 'youtube') {
-      asrBadgeText = '字幕轨';
-      asrTone = 'neutral';
-      asrSummaryText = '仅使用 YouTube 自带字幕轨（未启用 VPS 转写）';
+      asrBadgeText = 'YouTube 字幕轨';
+      asrTone = 'ok';
     } else if (!asrState.complete) {
-      asrBadgeText = '待配置';
+      asrBadgeText = '待配置 VPS';
       asrTone = 'missing';
       asrStateMsg = `VPS 云端转写：尚缺${asrState.missing.join('、')}`;
-      asrSummaryText = `${modeInfo.label} · 尚未填写有效 VPS 地址`;
     } else if (asrState.authorized === false) {
-      asrBadgeText = '待授权';
+      asrBadgeText = '待授权域名';
       asrTone = 'missing';
       asrStateMsg = 'VPS 云端转写：域名尚未授权，请在地址下方点「授权」';
-      asrSummaryText = `${modeInfo.label} · ${asrHost}（未授权）`;
     } else if (!asrState.configured) {
-      asrBadgeText = '未填 VPS';
+      asrBadgeText = '暂回退字幕轨';
       asrTone = 'warn';
-      asrStateMsg = 'VPS 云端转写：未填写服务地址，当前将退回读取 YouTube 字幕轨';
-      asrSummaryText = `${modeInfo.label} · 暂退回 YouTube 字幕轨`;
+      asrStateMsg = `未填写 VPS 地址，${modeInfo.label}将自动回退读取 YouTube 字幕轨`;
     } else {
-      asrBadgeText = 'VPS 已配';
+      asrBadgeText = `VPS · ${asrHost}`;
       asrTone = 'ok';
-      asrSummaryText = `${modeInfo.label} · ${asrHost} · ${videoAsrModelName(snapshot)}`;
     }
     videoAsrAuthorized = asrState.authorized !== false;
     if ($('videoAsrSetupState')) {
@@ -874,64 +877,46 @@
     if ($('videoStepSourceBadge')) {
       $('videoStepSourceBadge').textContent = asrBadgeText;
       $('videoStepSourceBadge').dataset.tone = asrTone;
-      if ($('videoStepSourceText')) $('videoStepSourceText').textContent = asrSummaryText;
     }
     if ($('videoStepTranslateBadge')) {
       const subsState = states[2][2];
-      const subsSummary = document.querySelector('[data-purpose-summary="subs"]')?.textContent || '未选择模型';
       const subsTested = $('subsSetupState').dataset.state === 'tested';
-      $('videoStepTranslateBadge').textContent = !ready(subsState) ? '待配置' : subsTested ? '已测试' : '已配置';
+      $('videoStepTranslateBadge').textContent = !ready(subsState) ? '待填 Key' : subsTested ? '✓ 已测试' : '已配置';
       $('videoStepTranslateBadge').dataset.tone = !ready(subsState) ? 'missing' : 'ok';
-      if ($('videoStepTranslateText')) $('videoStepTranslateText').textContent = subsSummary;
-    }
-    if ($('purposeVideoAsrSummary')) {
-      $('purposeVideoAsrSummary').textContent = asrState.mode === 'youtube'
-        ? '仅 YouTube 字幕轨'
-        : asrHost ? `${modeInfo.label} · ${asrHost}` : `${modeInfo.label} · 未配置 VPS 地址`;
-      $('purposeVideoAsrMeta').textContent = asrState.mode === 'youtube'
-        ? '未启用 VPS 云端音频转写'
-        : [`转写模型：${videoAsrModelName(snapshot)}`, snapshot.videoAsrToken ? '已填令牌' : '无令牌'].join(' · ');
-      const asrPurposeState = $('purposeState-video-asr');
-      const asrError = videoAsrLive.state === 'error' && asrState.configured ? videoAsrLive.text : '';
-      asrPurposeState.textContent = asrStateMsg ? asrStateMsg.replace(/^VPS 云端转写：/, '') : asrError;
-      asrPurposeState.dataset.state = asrStateMsg || asrError ? 'missing' : 'ready';
     }
     renderVideoAsrLive();
 
-    const live = states[0][2], text = states[2][2], selection = states[3][2], comment = states[4][2], speechState = states[5][2], chat = states[6][2];
-    let required = null, message = '', forceBannerRoute = '';
-    if (currentPage === 'live' && !ready(live)) { required = live; message = '直播实时翻译接口尚未配置完成。'; }
-    if (currentPage === 'video' && !ready(text)) { required = text; message = '视频翻译（步骤 2）的文字模型尚未配置完成。'; }
-    else if (currentPage === 'video' && asrState.required && !ready(asrState)) {
-      required = asrState;
-      message = asrState.authorized === false ? 'VPS 转写服务域名尚未授权，请在下方地址栏点「授权」。' : '已选择强制云端转写，请填写有效的 VPS 服务地址。';
-      forceBannerRoute = '#video';
+    // 顶部按页精准引导横幅（不在用户正处于 API 与模型编辑区时制造重复黄条干扰）
+    const textState = states[2][2], selectionState = states[3][2], commentState = states[4][2], chatState = states[6][2];
+    let bannerMsg = '', bannerRoute = '#models/text';
+    if (currentPage === 'live' && !ready(liveState)) {
+      bannerMsg = '请先配置直播同传。';
+      bannerRoute = '#models/live';
+    } else if (currentPage === 'video' && !ready(textState)) {
+      bannerMsg = '请先配置字幕翻译模型。';
+      bannerRoute = '#models/text';
+    } else if (currentPage === 'video' && asrState.required && !ready(asrState)) {
+      bannerMsg = asrState.authorized === false ? 'VPS 转写域名尚未授权，请在下方点「授权」。' : '已选择强制 VPS 转写，请填写有效的 VPS 服务地址。';
+      bannerRoute = '#video';
+    } else if (currentPage === 'text' && snapshot.enableChatTranslation && !ready(chatState)) {
+      bannerMsg = '请先配置弹幕翻译模型。';
+      bannerRoute = '#models/text';
+    } else if (currentPage === 'text' && snapshot.enableCommentTranslation && !ready(commentState)) {
+      bannerMsg = '请先配置评论翻译模型。';
+      bannerRoute = '#models/text';
+    } else if (currentPage === 'speech' && (!ready(selectionState) || !ready(speechState))) {
+      bannerMsg = !ready(selectionState) ? '请先配置划词翻译模型。' : '请先配置 Gemini 朗读。';
+      bannerRoute = !ready(selectionState) ? '#models/text' : '#models/speech';
+    } else if (currentPage === 'general' && !ready(liveState) && !ready(textState)) {
+      bannerMsg = '尚未配置翻译服务。';
+      bannerRoute = '#models/text';
     }
-    if (currentPage === 'text' && snapshot.enableChatTranslation && !ready(chat)) { required = chat; message = '聊天翻译接口尚未配置完成。'; }
-    if (currentPage === 'text' && snapshot.enableCommentTranslation && !ready(comment)) { required = comment; message = '评论接口尚未配置完成。'; }
-    if (currentPage === 'speech' && (!ready(selection) || !ready(speechState))) {
-      required = !ready(selection) ? selection : speechState;
-      message = !ready(selection) ? '划词翻译接口尚未配置完成。' : '朗读接口尚未配置完成。';
-    }
-    const allText = allProfiles.filter((state, index) => snapshot.providers[index].kind === 'text');
-    if (!required && (currentPage === 'general' || (currentPage === 'models' && !$('purposePage').hidden)) && !ready(live) && !allText.some(ready)) {
-      required = text;
-      message = '首次使用请先添加或配置一个 API 提供商（填写 Key 与模型），再为各功能选用。';
-    }
-    $('setupBanner').hidden = !required;
-    $('setupMessage').textContent = message;
-    const needsConnection = required?.authorized === false || required?.missing?.some(value => value !== '模型');
-    const requiredEntry = states.find(entry => entry[2] === required);
-    const requiredPurpose = PURPOSES.find(item => item.stateId === requiredEntry?.[0]);
-    $('setupLink').href = forceBannerRoute || (needsConnection ? '#models/providers' : `#models/purpose/${requiredPurpose?.id || 'live'}`);
-    $('setupLink').onclick = () => {
-      if (forceBannerRoute) { $('videoAsrBaseUrl')?.focus(); return; }
-      const profileId = requiredEntry?.[3];
-      if (needsConnection && profileId && profileId !== 'local') providers.edit(profileId);
-    };
+    $('setupBanner').hidden = !bannerMsg;
+    $('setupMessage').textContent = bannerMsg;
+    $('setupLink').href = bannerRoute;
   }
 
-  // ---------- 整片字幕通用提示词 ----------
+  // ---------- 提示词与字幕缓存 ----------
 
   function renderSubsPrompt() {
     const el = $('subsPrompt');
@@ -940,8 +925,6 @@
     const extra = String(settings.subsExtraInstruction || '').trim();
     el.value = extra ? [active.instruction, extra].filter(Boolean).join('\n') : active.instruction;
   }
-
-  // ---------- 提示词预览 ----------
 
   function renderPreview() {
     const scene = LT.Settings.scene(settings);
@@ -974,8 +957,6 @@
       extraInstruction: settings.subsExtraInstruction,
     });
   }
-
-  // ---------- 字幕缓存 ----------
 
   function fmtBytes(n) {
     if (n < 1024) return `${n} B`;
@@ -1017,9 +998,7 @@
         item.unitCount ? `${item.unitCount} 条` : '',
         item.model || '',
         item.updatedAt ? new Date(item.updatedAt).toLocaleString() : '',
-      ]
-        .filter(Boolean)
-        .join(' · ');
+      ].filter(Boolean).join(' · ');
       info.append(title, meta);
 
       const open = document.createElement('a');
@@ -1069,7 +1048,6 @@
       el.value = settings[id];
       el.addEventListener('change', () => queueSave({ [id]: el.value }));
     }
-    renderLiveProvider();
 
     for (const id of CHECK_FIELDS) {
       const el = $(id);
@@ -1090,40 +1068,35 @@
       });
     }
 
-    mountPurposeAssignments();
+    mountLiveEngine();
+    mountSpeechEngine();
+    mountFeatureModels();
     mountVideoAsr();
-
-    $('purposeAddProvider')?.addEventListener('click', () => {
-      pendingAddPurposeField = '';
-      location.hash = '#models/providers';
-      showPage('models/providers');
-      $('addProvider').click();
-    });
+    renderLiveProvider();
 
     LT.OptionsUI.mountProviderPicker({
       button: $('addProvider'),
       dialog: $('providerDialog'),
       closeButton: $('closeProviderDialog'),
       catalog: $('providerCatalog'),
-      onChoose: preset => {
-        const existing = new Set(settings.providers.map(provider => provider.name
-          || LT.PROVIDER_PRESETS.find(item => item.code === provider.preset)?.label || '自定义 API'));
-        let name = preset.label, number = 2;
-        while (existing.has(name)) name = `${preset.label} ${number++}`;
-        const provider = LT.Settings.newProvider({ preset: preset.code, kind: preset.kind, name, apiType: preset.apiType, baseUrl: preset.baseUrl });
-        settings.providers.push(provider);
-        if (pendingAddPurposeField) {
-          const targetPurpose = PURPOSES.find(item => item.providerField === pendingAddPurposeField);
-          if (targetPurpose && targetPurpose.kind === provider.kind) {
-            settings[pendingAddPurposeField] = provider.id;
-            if (targetPurpose.modelField) settings[targetPurpose.modelField] = '';
-          }
-          pendingAddPurposeField = '';
+      onChoose: (preset, selectedModel) => {
+        const textList = LT.Settings.providersFor(settings, 'text');
+        const existingNames = new Set(textList.map(providerName));
+        let name = preset.code === 'custom' ? '自定义接口' : '';
+        if (existingNames.has(preset.label)) {
+          let n = 2;
+          while (existingNames.has(`${preset.label} ${n}`)) n++;
+          name = `${preset.label} ${n}`;
+        } else if (name && existingNames.has(name)) {
+          let n = 2;
+          while (existingNames.has(`${name} ${n}`)) n++;
+          name = `${name} ${n}`;
         }
+        const provider = LT.Settings.newProvider({ preset: preset.code, name, defaultModel: selectedModel, models: preset.models });
+        settings.providers.push(provider);
         queueSave({});
-        refreshModelControls();
         providers.render(provider.id);
-        $(`provider-${encodeURIComponent(provider.id)}-${provider.kind === 'text' ? 'key' : 'apiKey'}`)?.focus();
+        $(`provider-${encodeURIComponent(provider.id)}-key`)?.focus();
       },
     });
 
@@ -1159,7 +1132,6 @@
     $('mobilePageSelect').addEventListener('change', event => { location.hash = event.target.value; });
     $('providerPicker').addEventListener('change', renderSetup);
     $('providerList').addEventListener('click', renderSetup);
-    $('providerKindFilters').addEventListener('click', renderSetup);
     for (const button of $('appearanceTabs').querySelectorAll('[data-appearance-tab]')) {
       button.addEventListener('click', () => showAppearance(button.dataset.appearanceTab));
     }
@@ -1169,6 +1141,7 @@
 
   (async () => {
     settings = await LT.Settings.load();
+    for (const code of ['gemini-live', 'qwen-live', 'microsoft-tts', 'gemini-tts']) fixedProvider(code, true);
     bind();
     providers.render();
     style.bind();
@@ -1178,6 +1151,7 @@
     renderPreview();
     showPage(location.hash.slice(1));
   })();
+
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local' || !changes.settings) return;
     if (pendingThemeRevision !== null) return;

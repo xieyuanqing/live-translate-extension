@@ -3,7 +3,7 @@ html { width: 390px; }
 body { width: 390px; max-height: 580px; overflow-y: auto; padding: 0; }
 header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 11px 16px;
   border-bottom: 1px solid var(--line); background: var(--header-bg); backdrop-filter: blur(16px); }
-.popup-brand { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: #007aff; color: #fff; font-size: 15px; font-weight: 600; }
+.popup-brand { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; background: var(--primary); color: #fff; font-size: 15px; font-weight: 600; }
 header .title { font-weight: 600; font-size: 16px; white-space: nowrap; }
 header > :not(.grow) { flex-shrink: 0; }
 .theme-toggle { display: grid; place-items: center; width: 28px; height: 28px; padding: 4px; border: 0; }

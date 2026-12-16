@@ -11,19 +11,25 @@ globalThis.LT = globalThis.LT || {};
   const BINDINGS = { text: ['subsProviderId', 'selectionProviderId', 'commentProviderId', 'liveContextProviderId', 'chatProviderId'],
     live: ['liveProviderId'], speech: ['ttsProviderId'] };
   const TEXT_PURPOSES = [
-    ['subsProviderId', 'subsModel'], ['selectionProviderId', 'selectionModel'],
-    ['commentProviderId', 'commentModel'], ['liveContextProviderId', 'liveContextModel'],
+    ['subs', 'subsProviderId', 'subsModel'],
+    ['selection', 'selectionProviderId', 'selectionModel'],
+    ['comment', 'commentProviderId', 'commentModel'],
+    ['context', 'liveContextProviderId', 'liveContextModel'],
   ];
-  // 0.2.0 开发期改过一次字段，旧字段不再读取，顺手从存储里清掉
+  const LEGACY_TEXT_PRESETS = {
+    'bailian-intl': { preset: 'bailian', baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1' },
+    groq: { preset: 'custom', name: 'Groq', baseUrl: 'https://api.groq.com/openai/v1' },
+    moonshot: { preset: 'custom', name: '月之暗面', baseUrl: 'https://api.moonshot.cn/v1' },
+  };
+  const UNSUPPORTED_PRESETS = new Set(['deepl', 'deeplx']);
   const RETIRED = ['textApiType', 'textBaseUrl', 'textApiKey', 'textModel', 'textConcurrency', 'textRequestPath', 'showSource'];
 
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-  // 0 是合法值时不能写 `|| 默认值`
   const numOr = (v, dflt) => (v === '' || v == null || !Number.isFinite(Number(v)) ? dflt : Number(v));
   const color = (v, fallback) => (/^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v).toLowerCase() : fallback);
   const newProviderId = () => `p-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  // 未知或缺省的协议沿用旧逻辑按 Gemini 处理。
   const textApiType = (v) => (LT.TEXT_API_TYPES.some(t => t.code === v) ? v : 'gemini');
+  const cleanModel = (v) => String(v || '').trim().replace(/^models\//, '');
 
   /** 请求头名称不区分大小写；兼容旧设置中没有 headers 的情况。 */
   function normalizeHeaders(raw) {
@@ -41,24 +47,38 @@ globalThis.LT = globalThis.LT || {};
     return '';
   }
 
-  /** 统一提供商配置，按类型保留实际客户端支持的字段。 */
+  function normalizeLiveWsUrl(rawUrl) {
+    const trimmed = String(rawUrl || '').trim().replace(/\/+$/, '');
+    if (!trimmed) return LT.DEFAULT_BASE_URL;
+    if (/^https:\/\//i.test(trimmed)) return trimmed.replace(/^https:\/\//i, 'wss://');
+    if (/^http:\/\//i.test(trimmed)) return trimmed.replace(/^http:\/\//i, 'ws://');
+    return trimmed;
+  }
+
+  /** 统一提供商配置：文字模型支持多服务商，直播与朗读固定为专用引擎配置。 */
   function normalizeProvider(raw) {
     const p = raw && typeof raw === 'object' ? raw : {};
+    const legacy = !LT.PROVIDER_PRESETS.some(item => item.code === p.preset && !item.pending) && LEGACY_TEXT_PRESETS[p.preset];
+    const requestedPreset = legacy ? legacy.preset : p.preset;
     const apiType = textApiType(p.apiType);
-    const baseUrl = String(p.baseUrl || '').trim().replace(/\/+$/, '');
+    const rawBase = String(p.baseUrl || legacy?.baseUrl || '').trim().replace(/\/+$/, '');
     const available = LT.PROVIDER_PRESETS.filter(item => !item.pending);
-    // 旧配置按实际协议和地址识别，无法识别的保留为同协议的自定义提供商。
-    const preset = available.find(item => item.code === p.preset) ||
-      (!p.preset && available.find(item => item.kind === 'text' && item.baseUrl && item.apiType === apiType && item.baseUrl === (baseUrl || LT.TEXT_DEFAULT_BASE[apiType]))) ||
-      available.find(item => item.code === 'custom');
+    const matchedByUrl = !requestedPreset && available.find(item => item.kind === 'text' && (
+      (item.baseUrl && item.apiType === apiType && item.baseUrl === (rawBase || LT.TEXT_DEFAULT_BASE[apiType])) ||
+      (item.apiType === apiType && item.regions?.some(region => region.baseUrl === rawBase))
+    ));
+    const preset = available.find(item => item.code === requestedPreset) || matchedByUrl || available.find(item => item.code === 'custom');
+    const baseUrl = preset.code === 'gemini-live'
+      ? normalizeLiveWsUrl(rawBase || preset.baseUrl)
+      : (rawBase || preset.baseUrl || '');
     const common = {
       id: String(p.id || '').trim() || newProviderId(),
-      name: String(p.name || '').trim(),
+      name: String(p.name || legacy?.name || '').trim(),
       kind: preset.kind,
       preset: preset.code,
       enabled: p.enabled !== false,
       description: String(p.description || '').trim(),
-      baseUrl: baseUrl || preset.baseUrl || '',
+      baseUrl,
       apiKey: String(p.apiKey || '').trim(),
       model: preset.kind === 'live' ? preset.model : String(p.model || preset.model || '').trim(),
     };
@@ -69,12 +89,17 @@ globalThis.LT = globalThis.LT || {};
       voice: /^[A-Za-z]{2,30}$/.test(p.voice || '') ? p.voice : 'Kore',
       jaVoice: /^ja-JP-[A-Za-z]+Neural$/.test(p.jaVoice || '') ? p.jaVoice : LT.DEFAULTS.ttsMicrosoftJaVoice,
       enVoice: /^en-US-[A-Za-z]+Neural$/.test(p.enVoice || '') ? p.enVoice : LT.DEFAULTS.ttsMicrosoftEnVoice,
-      model: common.model.replace(/^models\//, ''),
+      model: cleanModel(common.model) || LT.DEFAULTS.ttsGeminiModel,
     };
+    const explicitDefault = p.defaultModel !== undefined ? cleanModel(p.defaultModel)
+      : p.model !== undefined ? cleanModel(p.model)
+      : Array.isArray(p.models) && p.models.length ? cleanModel(p.models[0]) : '';
+    const models = [...new Set([...(Array.isArray(p.models) ? p.models : []), explicitDefault, cleanModel(p.model)]
+      .filter(model => typeof model === 'string' && model.trim()).map(cleanModel))];
     return { ...common,
       apiType: preset.code === 'custom' ? apiType : preset.apiType,
-      models: [...new Set([...(Array.isArray(p.models) ? p.models : []), common.model]
-        .filter(model => typeof model === 'string' && model.trim()).map(model => model.trim().replace(/^models\//, '')))],
+      defaultModel: explicitDefault || models[0] || '',
+      models,
       headers: normalizeHeaders(p.headers),
       concurrency: clamp(Number(p.concurrency) || 3, 1, 6),
       requestPath: REQUEST_PATHS.includes(p.requestPath) ? p.requestPath : 'auto',
@@ -92,13 +117,14 @@ globalThis.LT = globalThis.LT || {};
     return provider;
   }
 
-  /** 只生成运行快照；存储和备份以统一列表为唯一连接配置来源。 */
+  /** 生成运行快照；Gemini Key 在文字模型、直播引擎与语音朗读之间自动互通复用。 */
   function projectConnections(s) {
     const live = serviceProvider(s, 'live');
     const geminiLive = live.preset === 'gemini-live' ? live : providersFor(s, 'live').find(p => p.preset === 'gemini-live' && p.enabled);
     const qwenLive = live.preset === 'qwen-live' ? live : providersFor(s, 'live').find(p => p.preset === 'qwen-live');
+    const sharedTextGeminiKey = providersFor(s, 'text').find(p => p.enabled !== false && p.apiType === 'gemini' && p.apiKey)?.apiKey || '';
     s.liveProvider = live.preset === 'qwen-live' ? 'qwen' : 'gemini';
-    s.apiKeys = geminiLive?.apiKey || '';
+    s.apiKeys = geminiLive?.apiKey || sharedTextGeminiKey || '';
     s.baseUrl = geminiLive?.baseUrl || LT.DEFAULT_BASE_URL;
     s.qwenApiKey = qwenLive?.apiKey || '';
     s.qwenWorkspaceHost = qwenLive?.workspaceHost || '';
@@ -115,9 +141,10 @@ globalThis.LT = globalThis.LT || {};
     s.ttsMicrosoftEnVoice = microsoftSpeech?.enVoice || LT.DEFAULTS.ttsMicrosoftEnVoice;
   }
 
-  /** 收敛范围并补齐新增字段，保留现有接口类型和各用途的选择。 */
+  /** 收敛范围并补齐新增字段，同步主力文字模型与按功能覆盖关系。 */
   function normalize(raw) {
-    const s = Object.assign({}, LT.DEFAULTS, raw || {});
+    const input = raw && typeof raw === 'object' ? raw : {};
+    const s = Object.assign({}, LT.DEFAULTS, input);
     if (!['system', 'light', 'dark'].includes(s.uiTheme)) s.uiTheme = LT.DEFAULTS.uiTheme;
     for (const k of RETIRED) delete s[k];
     if (!Array.isArray(s.scenes) || s.scenes.length === 0 || s.scenes.some((x) => x && x.id === 'vtuber')) {
@@ -138,7 +165,7 @@ globalThis.LT = globalThis.LT || {};
     s.ttsGeminiReuseKey = s.ttsGeminiReuseKey !== false;
     s.ttsGeminiApiKey = String(s.ttsGeminiApiKey || '').trim();
     s.ttsGeminiBaseUrl = String(s.ttsGeminiBaseUrl || LT.DEFAULTS.ttsGeminiBaseUrl).trim().replace(/\/+$/, '');
-    s.ttsGeminiModel = String(s.ttsGeminiModel || LT.DEFAULTS.ttsGeminiModel).trim().replace(/^models\//, '');
+    s.ttsGeminiModel = cleanModel(s.ttsGeminiModel || LT.DEFAULTS.ttsGeminiModel);
     s.ttsGeminiVoice = /^[A-Za-z]{2,30}$/.test(s.ttsGeminiVoice || '') ? s.ttsGeminiVoice : 'Kore';
     for (const [field, prefix] of [['ttsMicrosoftJaVoice', 'ja-JP'], ['ttsMicrosoftEnVoice', 'en-US']]) {
       if (!new RegExp(`^${prefix}-[A-Za-z]+Neural$`).test(s[field] || '')) s[field] = LT.DEFAULTS[field];
@@ -168,8 +195,10 @@ globalThis.LT = globalThis.LT || {};
     s.captionSourceColor = color(s.captionSourceColor, LT.DEFAULTS.captionSourceColor);
     s.captionSourceScale = clamp(Number(s.captionSourceScale) || 0.78, 0.6, 1);
     s.subsExtraInstruction = String(s.subsExtraInstruction || '');
-    if (!LT.VIDEO_TRANSCRIPT_MODES.some((m) => m.code === s.videoTranscriptMode)) s.videoTranscriptMode = 'auto';
     s.videoAsrBaseUrl = String(s.videoAsrBaseUrl || '').trim().replace(/\/+$/, '');
+    // 已填过 VPS 地址但未显式保存模式的旧配置保留 auto，新安装默认使用免服务端的 youtube 字幕轨
+    if (!input.videoTranscriptMode && s.videoAsrBaseUrl) s.videoTranscriptMode = 'auto';
+    if (!LT.VIDEO_TRANSCRIPT_MODES.some((m) => m.code === s.videoTranscriptMode)) s.videoTranscriptMode = 'youtube';
     s.videoAsrToken = String(s.videoAsrToken || '').trim();
     s.videoAsrModel = String(s.videoAsrModel || '').trim();
     s.videoAsrModels = Array.isArray(s.videoAsrModels)
@@ -183,19 +212,28 @@ globalThis.LT = globalThis.LT || {};
           }))
       : [];
     s.videoAsrSendContext = s.videoAsrSendContext !== false;
-    // 旧版独立的直播/朗读连接一次性并入列表，后续只读取列表里的配置。
+
+    const rawProviders = Array.isArray(input.providers) ? input.providers : LT.DEFAULTS.providers;
+    const oldModelByProvider = new Map();
+    for (const p of rawProviders) {
+      if (p && typeof p === 'object' && p.id && (!p.kind || p.kind === 'text') && typeof p.model === 'string') {
+        oldModelByProvider.set(String(p.id).trim(), cleanModel(p.model));
+      }
+    }
+
     const ids = new Set();
     s.providers = (Array.isArray(s.providers) ? s.providers : [])
       .filter((p) => p && typeof p === 'object')
       .map((p) => normalizeProvider(p))
       .filter((p) => !ids.has(p.id) && ids.add(p.id));
     if (s.providers.length === 0) s.providers = LT.DEFAULTS.providers.map((p) => normalizeProvider(p));
-    const unified = Number(raw?.providerSchema) >= 2 || raw?.providers?.some(p => p?.kind === 'live' || p?.kind === 'speech');
-    const legacy = [
-      { id: 'p-live-gemini', preset: 'gemini-live', name: 'Gemini 直播翻译', apiKey: s.apiKeys, baseUrl: s.baseUrl },
-      { id: 'p-live-qwen', preset: 'qwen-live', name: '千问直播翻译', apiKey: s.qwenApiKey, workspaceHost: s.qwenWorkspaceHost },
-      { id: 'p-speech-microsoft', preset: 'microsoft-tts', name: '微软朗读', jaVoice: s.ttsMicrosoftJaVoice, enVoice: s.ttsMicrosoftEnVoice },
-      { id: 'p-speech-gemini', preset: 'gemini-tts', name: 'Gemini 朗读', apiKey: s.ttsGeminiApiKey, reuseKey: s.ttsGeminiReuseKey,
+
+    const unified = Number(input.providerSchema) >= 2 || input.providers?.some(p => p?.kind === 'live' || p?.kind === 'speech');
+    const fixedDefaults = [
+      { id: 'p-live-gemini', preset: 'gemini-live', name: 'Gemini 4 实时同传', apiKey: s.apiKeys, baseUrl: s.baseUrl },
+      { id: 'p-live-qwen', preset: 'qwen-live', name: '千问 3.8 实时同传', apiKey: s.qwenApiKey, workspaceHost: s.qwenWorkspaceHost },
+      { id: 'p-speech-microsoft', preset: 'microsoft-tts', name: '微软 Neural 语音', jaVoice: s.ttsMicrosoftJaVoice, enVoice: s.ttsMicrosoftEnVoice },
+      { id: 'p-speech-gemini', preset: 'gemini-tts', name: 'Gemini 语音合成', apiKey: s.ttsGeminiApiKey, reuseKey: s.ttsGeminiReuseKey,
         baseUrl: s.ttsGeminiBaseUrl, model: s.ttsGeminiModel, voice: s.ttsGeminiVoice },
     ];
     const append = value => {
@@ -205,31 +243,100 @@ globalThis.LT = globalThis.LT || {};
       return provider.id;
     };
     if (!unified) {
-      const migrated = legacy.map(append);
+      const migrated = fixedDefaults.map(append);
       s.liveProviderId = migrated[s.liveProvider === 'qwen' ? 1 : 0];
       s.ttsProviderId = migrated[s.ttsProvider === 'gemini' ? 3 : 2];
+    } else {
+      if (input.liveProvider && !input.liveProviderId) {
+        const targetLive = providersFor(s, 'live').find(p => p.preset === (s.liveProvider === 'qwen' ? 'qwen-live' : 'gemini-live'));
+        if (targetLive) s.liveProviderId = targetLive.id;
+      }
+      if (input.ttsProvider && !input.ttsProviderId) {
+        const targetTts = providersFor(s, 'speech').find(p => p.preset === (s.ttsProvider === 'gemini' ? 'gemini-tts' : 'microsoft-tts'));
+        if (targetTts) s.ttsProviderId = targetTts.id;
+      }
     }
+
     for (const kind of ['text', 'live', 'speech']) {
-      if (!providersFor(s, kind).length) append(kind === 'text' ? LT.DEFAULTS.providers[0] : legacy[kind === 'live' ? 0 : 2]);
+      if (!providersFor(s, kind).length) append(kind === 'text' ? LT.DEFAULTS.providers[0] : fixedDefaults[kind === 'live' ? 0 : 2]);
       const list = providersFor(s, kind);
       const first = (list.find(p => p.enabled) || list[0]).id;
       for (const key of BINDINGS[kind]) {
         if (key === 'chatProviderId' && s.chatProviderId === 'local') continue;
-        if (!s[key] && kind === 'text') s[key] = s.subsProviderId;
+        if (!input[key] && kind === 'text') s[key] = input.subsProviderId || input.defaultTextProviderId || first;
         if (!list.some(p => p.id === s[key])) s[key] = first;
       }
     }
-    for (const [providerField, modelField] of TEXT_PURPOSES) {
-      const oldModel = providersFor(s, 'text').find(p => p.id === s[providerField])?.model || '';
-      s[modelField] = String(raw?.providerSchema === 3 ? s[modelField] || '' : oldModel).trim().replace(/^models\//, '');
+
+    const textList = providersFor(s, 'text');
+    const firstEnabledText = textList.find(p => p.enabled !== false) || textList[0];
+    const hasExplicitSchema3 = Number(input.providerSchema) >= 3;
+
+    for (const [, providerField, modelField] of TEXT_PURPOSES) {
+      const p = textList.find(item => item.id === s[providerField]);
+      const legacyModel = oldModelByProvider.get(s[providerField]) ?? p?.defaultModel ?? '';
+      s[modelField] = cleanModel(hasExplicitSchema3 ? (input[modelField] ?? '') : (input[modelField] ?? legacyModel));
     }
-    for (const provider of providersFor(s, 'text')) delete provider.model;
     if (s.chatProviderId !== 'local') {
-      const chat = providersFor(s, 'text').find(p => p.id === s.chatProviderId);
+      const chat = textList.find(p => p.id === s.chatProviderId);
       if (!chat) s.chatProviderId = 'local';
     }
-    s.chatModel = String(s.chatModel || '').trim().replace(/^models\//, '');
-    s.providerSchema = 3;
+    s.chatModel = s.chatProviderId === 'local' ? '' : cleanModel(s.chatModel || '');
+
+    // 主力文字模型与各功能跟随/覆盖模式归一化
+    const hasExplicitDefault = Boolean(input.defaultTextProviderId && textList.some(p => p.id === input.defaultTextProviderId));
+    s.defaultTextProviderId = hasExplicitDefault ? input.defaultTextProviderId
+      : (textList.some(p => p.id === s.subsProviderId) ? s.subsProviderId : firstEnabledText.id);
+    const defaultProvider = textList.find(p => p.id === s.defaultTextProviderId) || firstEnabledText;
+    if (input.defaultTextModel !== undefined) {
+      s.defaultTextModel = cleanModel(input.defaultTextModel);
+    } else if (s.defaultTextProviderId === s.subsProviderId && (input.subsModel !== undefined || !hasExplicitSchema3)) {
+      s.defaultTextModel = s.subsModel;
+    } else {
+      s.defaultTextModel = defaultProvider.defaultModel || defaultProvider.models[0] || '';
+    }
+    if (s.defaultTextModel) {
+      defaultProvider.defaultModel = s.defaultTextModel;
+      if (!defaultProvider.models.includes(s.defaultTextModel)) defaultProvider.models.unshift(s.defaultTextModel);
+    }
+
+    const rawModes = input.textPurposeModes && typeof input.textPurposeModes === 'object' ? input.textPurposeModes : null;
+    const modes = {};
+    for (const [purposeKey, providerField, modelField] of TEXT_PURPOSES) {
+      let mode = rawModes && ['default', 'custom'].includes(rawModes[purposeKey]) ? rawModes[purposeKey] : '';
+      const differsFromDefault = s[providerField] !== s.defaultTextProviderId || s[modelField] !== s.defaultTextModel;
+      if (!rawModes) {
+        mode = differsFromDefault ? 'custom' : 'default';
+      } else if (mode === 'default' && differsFromDefault) {
+        // 兼容外部（如划词浮窗或测试）直接修改单项 providerId / model
+        mode = 'custom';
+      }
+      if (mode === 'default') {
+        s[providerField] = s.defaultTextProviderId;
+        s[modelField] = s.defaultTextModel;
+      }
+      modes[purposeKey] = mode;
+    }
+
+    let chatMode = rawModes && ['local', 'default', 'custom'].includes(rawModes.chat) ? rawModes.chat : '';
+    const explicitChatChange = input.chatProviderId !== undefined || input.chatModel !== undefined;
+    if (!rawModes || (explicitChatChange && !input.textPurposeModes)) {
+      if (s.chatProviderId === 'local') chatMode = 'local';
+      else if (s.chatProviderId === s.defaultTextProviderId && (!s.chatModel || s.chatModel === s.defaultTextModel)) chatMode = 'default';
+      else chatMode = 'custom';
+    }
+    if (chatMode === 'local') {
+      s.chatProviderId = 'local';
+      s.chatModel = '';
+    } else if (chatMode === 'default') {
+      s.chatProviderId = s.defaultTextProviderId;
+      s.chatModel = s.defaultTextModel;
+    }
+    modes.chat = chatMode;
+    s.textPurposeModes = modes;
+
+    for (const provider of textList) delete provider.model;
+    s.providerSchema = 4;
     projectConnections(s);
     return s;
   }
@@ -266,7 +373,23 @@ globalThis.LT = globalThis.LT || {};
     /** 局部更新，返回合并后的完整设置。 */
     async save(patch) {
       const current = await this.load();
-      const next = normalize(Object.assign({}, current, patch));
+      const merged = Object.assign({}, current, patch);
+      if (patch && !patch.textPurposeModes && current.textPurposeModes) {
+        const nextModes = { ...current.textPurposeModes };
+        for (const [purposeKey, providerField, modelField] of TEXT_PURPOSES) {
+          if (Object.hasOwn(patch, providerField) || Object.hasOwn(patch, modelField)) {
+            const pId = merged[providerField], mId = cleanModel(merged[modelField]);
+            nextModes[purposeKey] = (pId === merged.defaultTextProviderId && mId === cleanModel(merged.defaultTextModel)) ? 'default' : 'custom';
+          }
+        }
+        if (Object.hasOwn(patch, 'chatProviderId') || Object.hasOwn(patch, 'chatModel')) {
+          if (merged.chatProviderId === 'local') nextModes.chat = 'local';
+          else if (merged.chatProviderId === merged.defaultTextProviderId && cleanModel(merged.chatModel) === cleanModel(merged.defaultTextModel)) nextModes.chat = 'default';
+          else nextModes.chat = 'custom';
+        }
+        merged.textPurposeModes = nextModes;
+      }
+      const next = normalize(merged);
       await chrome.storage.local.set({ [KEY]: persistable(next) });
       return next;
     },
@@ -291,15 +414,23 @@ globalThis.LT = globalThis.LT || {};
       );
     },
 
-    /** 新建一套接口配置（带新 id），patch 里的字段覆盖默认值。 */
+    /** 新建一套文字接口配置（带新 id 与预设推荐模型），patch 里的字段覆盖默认值。 */
     newProvider(patch) {
-      if (LT.PROVIDER_PRESETS.some(item => item.code === patch?.preset && item.pending)) throw new Error('该提供商尚未接入');
-      const provider = normalizeProvider(Object.assign({ apiType: 'openai' }, patch || {}, { id: newProviderId() }));
+      if (UNSUPPORTED_PRESETS.has(patch?.preset) || LT.PROVIDER_PRESETS.some(item => item.code === patch?.preset && item.pending)) {
+        throw new Error('该提供商尚未接入');
+      }
+      const preset = LT.PROVIDER_PRESETS.find(item => item.code === patch?.preset);
+      const seed = {};
+      if (preset?.kind === 'text' && patch?.model === undefined && patch?.defaultModel === undefined && !Array.isArray(patch?.models)) {
+        if (preset.defaultModel) seed.defaultModel = preset.defaultModel;
+        if (preset.models?.length) seed.models = preset.models;
+      }
+      const provider = normalizeProvider(Object.assign({ apiType: 'openai' }, seed, patch || {}, { id: newProviderId() }));
       if (provider.kind === 'text') delete provider.model;
       return provider;
     },
 
-    /** 整片字幕选用的接口配置；传 id 可取指定的一套，找不到就退到第一套。 */
+    /** 选用的文字接口配置；传 id 可取指定的一套，找不到就退到第一套。 */
     provider(settings, id) {
       const list = providersFor(settings, 'text');
       const want = id || settings.subsProviderId;

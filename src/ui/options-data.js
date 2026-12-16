@@ -237,7 +237,10 @@ globalThis.LT = globalThis.LT || {};
       const next = LT.Settings.normalize({});
       if (keep) {
         next.providers = JSON.parse(JSON.stringify(current.providers));
-        next.providerSchema = 3;
+        next.providerSchema = current.providerSchema || 4;
+        next.defaultTextProviderId = current.defaultTextProviderId;
+        next.defaultTextModel = current.defaultTextModel;
+        next.textPurposeModes = current.textPurposeModes ? { ...current.textPurposeModes } : undefined;
         next.liveProviderId = current.liveProviderId;
         next.ttsProviderId = current.ttsProviderId;
         next.subsProviderId = current.subsProviderId;

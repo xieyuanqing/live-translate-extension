@@ -19,6 +19,11 @@
 
         <nav class="nav" aria-label="设置分区">
           <div class="nav-group">
+            <span class="nav-label">开始配置</span>
+            <a href="#models" data-hue="blue"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="3" /><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3M10 10h4v4h-4z" /></svg></span>API 与模型</a>
+            <a href="#general" data-hue="amber"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h10M9 3v2M6 5c0 5 3 8 7 10M12 5c0 5-3 8-8 11M14 20l4-11 4 11M15.5 16h5" /></svg></span>语言与背景</a>
+          </div>
+          <div class="nav-group">
             <span class="nav-label">核心翻译</span>
             <a href="#live" data-hue="red"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4" /></svg></span>直播实时翻译</a>
             <a href="#video" data-hue="violet"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="m10 8 6 4-6 4z" /></svg></span>视频翻译</a>
@@ -29,9 +34,7 @@
             <a href="#speech" data-hue="teal"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m4 9 5 0 5-4v14l-5-4H4zM18 8c3 2 3 6 0 8" /></svg></span>划词与朗读</a>
           </div>
           <div class="nav-group">
-            <span class="nav-label">通用与设置</span>
-            <a href="#models" data-hue="blue"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="3" /><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3M10 10h4v4h-4z" /></svg></span>API 与模型</a>
-            <a href="#general" data-hue="amber"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h10M9 3v2M6 5c0 5 3 8 7 10M12 5c0 5-3 8-8 11M14 20l4-11 4 11M15.5 16h5" /></svg></span>语言与背景</a>
+            <span class="nav-label">外观与数据</span>
             <a href="#style" data-hue="pink"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m10 14 9-11 2 2-9 11M10 14c-4-2-4 2-5 4l-2 2c6 1 9-1 7-6z" /></svg></span>外观</a>
             <a href="#data" data-hue="slate"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="14" rx="2" /><path d="M3 3h18v4H3zM9 11h6" /></svg></span>数据与备份</a>
             <a href="#about" data-hue="gray"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7v.1" /></svg></span>高级与关于</a>
@@ -47,30 +50,139 @@
         <div class="mobile-brand"><span class="brand-mark" aria-hidden="true">译</span><span>流译 · 设置</span></div>
         <label class="label sr-only" for="mobilePageSelect">当前设置页</label>
         <select id="mobilePageSelect">
+          <optgroup label="开始配置"><option value="models">API 与模型</option><option value="general">语言与背景</option></optgroup>
           <optgroup label="核心翻译"><option value="live">直播实时翻译</option><option value="video">视频翻译</option></optgroup>
           <optgroup label="其它功能"><option value="text">聊天与评论</option><option value="speech">划词与朗读</option></optgroup>
-          <optgroup label="通用与设置"><option value="models">API 与模型</option><option value="general">语言与背景</option><option value="style">外观</option><option value="data">数据与备份</option><option value="about">高级与关于</option></optgroup>
+          <optgroup label="外观与数据"><option value="style">外观</option><option value="data">数据与备份</option><option value="about">高级与关于</option></optgroup>
         </select>
       </div>
 
       <main class="pages">
         <div class="pages-inner">
           <aside id="setupBanner" class="setup-banner" role="status" hidden>
-            <span class="setup-banner-icon" aria-hidden="true">!</span><span id="setupMessage"></span><a id="setupLink" href="#models/providers">去配置 ›</a>
+            <span class="setup-banner-icon" aria-hidden="true">!</span><span id="setupMessage"></span><a id="setupLink" href="#models/text">去配置 ›</a>
           </aside>
 
           <header class="page-heading">
             <span id="pageIcon" class="page-icon" aria-hidden="true"></span>
             <div class="page-heading-copy">
-              <h2 id="pageTitle">直播实时翻译</h2>
-              <p id="pageDescription">直接抓取直播间播放器音频，实时生成双语字幕。</p>
+              <h2 id="pageTitle">API 与模型</h2>
             </div>
           </header>
 
-          <!-- 语言与资料不绑定界面主题。 -->
+          <!-- API 与模型 -->
+          <section class="page" data-page="models">
+            <div class="engine-tabs" role="tablist" aria-label="接口类型">
+              <a href="#models/text" id="tabModelsText" class="engine-tab" role="tab" aria-controls="panelModelsText">文字模型</a>
+              <a href="#models/live" id="tabModelsLive" class="engine-tab" role="tab" aria-controls="panelModelsLive">直播同传</a>
+              <a href="#models/speech" id="tabModelsSpeech" class="engine-tab" role="tab" aria-controls="panelModelsSpeech">语音合成</a>
+            </div>
+
+            <div id="panelModelsText" role="tabpanel" aria-labelledby="tabModelsText">
+              <div class="provider-workspace">
+                <section class="provider-directory" aria-labelledby="providerListTitle">
+                  <div class="block-head-row">
+                    <h3 id="providerListTitle">我的服务商</h3>
+                    <button id="addProvider" type="button" aria-label="添加服务商" aria-haspopup="dialog" aria-controls="providerDialog" aria-expanded="false">＋ 添加</button>
+                  </div>
+                  <div id="providerList" class="provider-list" role="group" aria-labelledby="providerListTitle"></div>
+                  <select id="providerPicker" class="provider-picker" aria-labelledby="providerListTitle"></select>
+                </section>
+                <section class="provider-editor" aria-labelledby="providerTitle">
+                  <div class="block-head-row">
+                    <h3 id="providerTitle"></h3>
+                    <span id="providerSetupState" class="setup-state" role="status"></span>
+                  </div>
+                  <div id="providers"></div>
+                </section>
+              </div>
+            </div>
+
+            <div id="panelModelsLive" role="tabpanel" aria-labelledby="tabModelsLive" hidden>
+              <details id="liveGeminiConnection" class="card connection-group">
+                <summary><span class="engine-mark gemini" aria-hidden="true"></span>Gemini 4<span id="geminiLiveState" class="step-badge"></span></summary>
+                <div id="liveGeminiForm" class="connection-body">
+                    <div class="field">
+                      <label class="label" for="liveGeminiApiKey">Gemini API Key <span class="info-tip key-storage-note" tabindex="0" data-tip="支持填写多个 Key（用英文逗号分隔），每次连接随机抽取。Key 明文保存在本机扩展存储，默认备份自动剔除。"></span></label>
+                      <textarea id="liveGeminiApiKey" rows="2" placeholder="多个密钥用英文逗号分隔" spellcheck="false"></textarea>
+                      <p id="liveGeminiKeyReuseHint" class="muted small mt-8" hidden></p>
+                    </div>
+                    <details id="liveGeminiProxyDetails" class="proxy-details">
+                      <summary>连接详情与反代地址</summary>
+                      <div class="proxy-details-body">
+                        <div class="field">
+                          <label class="label" for="liveGeminiLockedModel">固定模型</label>
+                          <input type="text" id="liveGeminiLockedModel" value="models/gemini-4-live-translate" readonly class="input-locked" />
+                        </div>
+                        <div class="field">
+                          <label class="label" for="liveGeminiBaseUrl">反代地址（仅支持 Gemini Live WebSocket）</label>
+                          <div class="row">
+                            <input type="text" id="liveGeminiBaseUrl" placeholder="wss://generativelanguage.googleapis.com" autocomplete="off" spellcheck="false" />
+                            <button type="button" id="resetLiveGeminiBaseUrl" class="ghost small nowrap">恢复官方地址</button>
+                          </div>
+                        </div>
+                      </div>
+                    </details>
+                </div>
+              </details>
+              <details id="liveQwenConnection" class="card connection-group">
+                <summary><span class="engine-mark qwen" aria-hidden="true"></span>千问 3.8<span id="qwenLiveState" class="step-badge"></span></summary>
+                <div id="liveQwenForm" class="connection-body">
+                    <div class="field">
+                      <div class="block-head-row label">
+                        <label for="liveQwenApiKey">百炼 API Key <span class="info-tip key-storage-note" tabindex="0" data-tip="Key 明文保存在本机扩展存储，默认备份自动剔除。"></span></label>
+                        <label class="check inline" for="showLiveQwenKey"><input type="checkbox" id="showLiveQwenKey" /><span>显示密钥</span></label>
+                      </div>
+                      <input type="password" id="liveQwenApiKey" placeholder="sk-..." autocomplete="off" spellcheck="false" />
+                      <button type="button" id="copyBailianKeyToLive" class="ghost small mt-8" hidden>使用文字模型的百炼密钥</button>
+                    </div>
+                    <div class="field">
+                      <label class="label" for="liveQwenWorkspace">业务空间域名 <span class="muted small">北京或新加坡</span></label>
+                      <input type="text" id="liveQwenWorkspace" placeholder="ws-xxxx.cn-beijing.maas.aliyuncs.com" autocomplete="off" spellcheck="false" />
+                      <div id="liveQwenHostAccess"></div>
+                    </div>
+                    <details class="proxy-details">
+                      <summary>连接详情</summary>
+                      <label class="label" for="liveQwenLockedModel">固定模型</label>
+                      <input type="text" id="liveQwenLockedModel" value="qwen3.8-livetranslate-flash-realtime" readonly class="input-locked" />
+                    </details>
+                </div>
+              </details>
+            </div>
+
+            <div id="panelModelsSpeech" role="tabpanel" aria-labelledby="tabModelsSpeech" hidden>
+              <details class="card connection-group" open>
+                <summary><span class="engine-mark gemini" aria-hidden="true"></span>Gemini TTS<span id="geminiSpeechState" class="step-badge"></span></summary>
+                <div class="connection-body">
+                    <label class="check" for="ttsGemReuseKey"><input type="checkbox" id="ttsGemReuseKey" /><span>共用已有的 Gemini API Key</span></label>
+                    <div id="ttsGemOwnKeyField" class="field mt-14" hidden>
+                      <label class="label" for="ttsGemApiKey">独立 Gemini API Key <span class="info-tip key-storage-note" tabindex="0" data-tip="Key 明文保存在本机扩展存储，默认备份自动剔除。"></span></label>
+                      <input type="password" id="ttsGemApiKey" placeholder="AIza..." autocomplete="off" spellcheck="false" />
+                      <label class="check inline mt-8" for="showTtsGemKey"><input type="checkbox" id="showTtsGemKey" /><span>显示 API Key</span></label>
+                    </div>
+                    <details id="ttsGemProxyDetails" class="proxy-details">
+                      <summary>反代地址</summary>
+                      <div class="proxy-details-body">
+                        <p class="muted small">仅支持 Gemini 原生语音合成接口。</p>
+                        <div class="field">
+                          <label class="label" for="ttsGemBaseUrl">反代 Base URL</label>
+                          <div class="row">
+                            <input type="text" id="ttsGemBaseUrl" placeholder="https://generativelanguage.googleapis.com" autocomplete="off" spellcheck="false" />
+                            <button type="button" id="resetTtsGemBaseUrl" class="ghost small nowrap">恢复官方地址</button>
+                          </div>
+                          <div id="ttsGemHostAccess"></div>
+                        </div>
+                      </div>
+                    </details>
+                </div>
+              </details>
+            </div>
+          </section>
+
+          <!-- ==================== 2. 语言与背景 ==================== -->
           <section class="page" data-page="general">
             <section class="setting-block">
-              <header class="block-head"><h3>语言方向</h3><p>实时音频翻译、视频翻译、聊天弹幕与评论翻译共用此语言方向。</p></header>
+              <header class="block-head"><h3>语言方向</h3></header>
               <div class="card">
                 <div class="two">
                   <div class="field"><label class="label" for="sourceLang">原文语言</label><select id="sourceLang"></select></div>
@@ -79,7 +191,7 @@
               </div>
             </section>
             <section class="setting-block">
-              <header class="block-head"><h3>背景资料</h3><p>直播开启 AI 整理时会先归纳背景与术语；视频翻译则直接用作上下文（提示词会将其标为不可信参考资料）。</p></header>
+              <header class="block-head"><h3>背景资料</h3></header>
               <div class="card">
                 <label class="check" for="useMetadata"><input type="checkbox" id="useMetadata" /><span>使用视频标题、频道、标签与简介</span></label>
                 <div class="field mt-14"><label class="label" for="metadataLimit">简介截断长度：<b id="metadataLimitVal"></b> 字</label><input type="range" id="metadataLimit" min="0" max="4000" step="100" /></div>
@@ -88,45 +200,14 @@
             </section>
           </section>
 
-          <!-- 划词与朗读均在原文附近手动使用。 -->
-          <section class="page" data-page="speech">
-            <section class="setting-block">
-              <header class="block-head"><h3>划词翻译</h3><p>在任意网页选中文字后右键翻译，也可直接在划词浮窗里切换接口。</p></header>
-              <div class="card card-rows">
-                <div class="purpose-binding" data-kind="text">
-                  <div class="purpose-binding-copy"><span class="purpose-binding-label">翻译接口与模型</span><strong data-purpose-summary="selection"></strong></div>
-                  <a href="#models/purpose/selection">更换 ›</a>
-                </div>
-                <p id="selectionSetupState" class="setup-state" role="status"></p>
-              </div>
-            </section>
-            <section class="setting-block">
-              <header class="block-head"><h3>原文朗读</h3><p>纯拉丁字母按英语朗读，其余按日语朗读；微软接口免 Key 即开即用。</p></header>
-              <div class="card card-rows">
-                <div class="purpose-binding" data-kind="speech">
-                  <div class="purpose-binding-copy"><span class="purpose-binding-label">朗读接口</span><strong data-purpose-summary="speech"></strong></div>
-                  <a href="#models/purpose/speech">更换 ›</a>
-                </div>
-                <p id="speechSetupState" class="setup-state" role="status"></p>
-                <div class="form-row">
-                  <div class="form-copy">
-                    <label class="form-title" for="ttsRate">默认语速</label>
-                    <small>音色在 <a href="#models/speech">API 提供商</a> 中按朗读服务单独设置</small>
-                  </div>
-                  <select id="ttsRate" class="control-compact"></select>
-                </div>
-                <div class="row card-footer-row"><button id="ttsPreviewJa">试听日语</button><button id="ttsPreviewEn">试听英语</button><button id="ttsStopPreview" disabled>停止</button><span id="ttsPreviewState" role="status" class="muted small"></span></div>
-              </div>
-            </section>
-          </section>
-
+          <!-- ==================== 3. 直播实时翻译 ==================== -->
           <section class="page" data-page="live">
             <section class="setting-block">
-              <header class="block-head"><h3>音频翻译与启动</h3><p>直接采集直播间播放器音频流生成实时双语字幕；录播和普通视频也可按 Alt+T 手动开启。</p></header>
+              <header class="block-head"><h3>启动方式</h3><p>按 Alt+T 开始或停止实时翻译。</p></header>
               <div class="card card-rows">
-                <div class="purpose-binding" data-kind="live">
-                  <div class="purpose-binding-copy"><span class="purpose-binding-label">实时翻译接口</span><strong data-purpose-summary="live"></strong></div>
-                  <a href="#models/purpose/live">更换 ›</a>
+                <div class="form-row">
+                  <label class="form-title" for="liveEngine">同传引擎</label>
+                  <select id="liveEngine" class="control-compact"><option value="gemini-live">Gemini 4</option><option value="qwen-live">千问 3.8</option></select>
                 </div>
                 <p id="liveSetupState" class="setup-state" role="status"></p>
                 <p id="qwenModeHint" class="muted small hidden row-note">千问自动识别源语言，暂不支持繁体中文目标。</p>
@@ -135,16 +216,13 @@
               </div>
             </section>
             <section class="setting-block">
-              <header class="block-head"><h3>开播前 AI 背景与术语整理</h3><p>从标题、简介与补充资料中提炼本场背景与专名表，自动适配当前实时翻译接口。</p></header>
+              <header class="block-head"><h3>背景与术语</h3></header>
               <div class="card card-split">
                 <div class="card-split-top">
                   <label class="check" for="generateLiveContext"><input type="checkbox" id="generateLiveContext" /><span>开播前自动提炼本场背景和专名术语</span></label>
                 </div>
                 <div class="card-split-sub">
-                  <div class="purpose-binding" data-kind="text">
-                    <div class="purpose-binding-copy"><span class="purpose-binding-label">整理模型</span><strong data-purpose-summary="context"></strong></div>
-                    <a href="#models/purpose/context">更换 ›</a>
-                  </div>
+                  <div id="purpose-context" class="feature-model"></div>
                   <p id="contextSetupState" class="setup-state" role="status"></p>
                 </div>
               </div>
@@ -160,19 +238,19 @@
               <label class="check" for="echoTargetLanguage"><input type="checkbox" id="echoTargetLanguage" /><span>输入已经是目标语言时照样输出<span class="muted small">（仅 Gemini）</span></span></label>
             </details>
             <details class="card advanced-card" id="geminiPromptPreview">
-              <summary>高级：实时语音翻译基础提示词预览</summary>
+              <summary>预览直播提示词</summary>
               <pre id="preview" class="preview"></pre>
             </details>
           </section>
 
+          <!-- ==================== 4. 视频翻译 ==================== -->
           <section class="page" data-page="video">
             <section class="setting-block" id="videoStep1Card">
               <header class="block-head">
                 <div class="block-head-row">
-                  <h3>第一步 · 获取视频原文</h3>
-                  <span id="videoStepSourceBadge" class="step-badge">未配置</span>
+                  <h3>字幕来源</h3>
+                  <span id="videoStepSourceBadge" class="step-badge">字幕轨</span>
                 </div>
-                <p>方案一：由你的 VPS 下载视频音频并调用云端转写模型生成高精度原文时间轴，或退回读取 YouTube 字幕轨。</p>
               </header>
               <div class="card card-split">
                 <div class="card-split-top">
@@ -180,9 +258,8 @@
                     <legend class="sr-only">视频原文来源策略</legend>
                     <div id="videoTranscriptModes" class="transcript-mode-grid" role="radiogroup" aria-label="视频原文来源策略"></div>
                   </fieldset>
-                  <p id="videoAsrDisabledNote" class="muted small video-asr-muted-note" hidden>当前模式只读取 YouTube 自带字幕轨（含自动字幕），不会向 VPS 服务发送请求。</p>
                 </div>
-                <div id="videoAsrConfig" class="card-split-sub video-asr-box">
+                <div id="videoAsrConfig" class="card-split-sub video-asr-box" hidden>
                   <div class="field">
                     <label class="label" for="videoAsrBaseUrl">VPS 转写服务地址</label>
                     <input type="text" id="videoAsrBaseUrl" placeholder="https://asr.example.com 或 http://127.0.0.1:8787" autocomplete="off" spellcheck="false" />
@@ -205,7 +282,7 @@
                   <label class="check" for="videoAsrSendContext"><input type="checkbox" id="videoAsrSendContext" /><span>提交转写时附带视频标题、简介与长期背景<span class="muted small">（辅助听准人名与专词）</span></span></label>
                   <p id="videoAsrSetupState" class="setup-state" role="status"></p>
                   <details class="field-help video-asr-spec">
-                    <summary>查看 VPS 接口约定（GET /health · GET /api/models · POST /api/transcribe · GET /api/jobs/:id）</summary>
+                    <summary>转写服务接口说明</summary>
                     <div class="video-asr-spec-body">
                       <pre class="preview video-asr-code">1. 健康检查：GET  /health
    Header: Authorization: Bearer &lt;token&gt;
@@ -235,16 +312,12 @@
             <section class="setting-block" id="videoStep2Card">
               <header class="block-head">
                 <div class="block-head-row">
-                  <h3>第二步 · 整片翻译与本地缓存</h3>
+                  <h3>字幕翻译</h3>
                   <span id="videoStepTranslateBadge" class="step-badge">待检查</span>
                 </div>
-                <p>拿到第一步的高精度原文后，按播放进度优先分块翻译并持久缓存在本机，再看同一视频不重复花额度。</p>
               </header>
               <div class="card card-rows">
-                <div class="purpose-binding" data-kind="text">
-                  <div class="purpose-binding-copy"><span class="purpose-binding-label">翻译接口与模型</span><strong data-purpose-summary="subs"></strong></div>
-                  <a href="#models/purpose/subs">更换 ›</a>
-                </div>
+                <div id="purpose-subs" class="feature-model"></div>
                 <p id="subsSetupState" class="setup-state" role="status"></p>
                 <label class="check" for="autoShowCached"><input type="checkbox" id="autoShowCached" /><span>打开视频时自动显示已有缓存字幕</span></label>
                 <div class="field mt-14">
@@ -255,82 +328,79 @@
             </section>
 
             <details class="card advanced-card" id="subsPromptPreview">
-              <summary>高级：字幕翻译完整系统提示词预览</summary>
+              <summary>预览字幕提示词</summary>
               <pre id="previewSubs" class="preview"></pre>
             </details>
           </section>
 
+          <!-- ==================== 5. 聊天与评论 ==================== -->
           <section class="page" data-page="text">
             <section class="setting-block">
-              <header class="block-head"><h3>YouTube 聊天弹幕</h3><p>自动翻译直播间滚动消息，自动跳过纯表情、数字刷屏和常见短反应。</p></header>
+              <header class="block-head"><h3>直播弹幕</h3></header>
               <div class="card card-split">
                 <div class="card-split-top">
                   <label class="check" for="enableChatTranslation"><input type="checkbox" id="enableChatTranslation" /><span>开启聊天弹幕翻译</span></label>
                 </div>
                 <div class="card-split-sub">
-                  <div class="purpose-binding" data-kind="text">
-                    <div class="purpose-binding-copy"><span class="purpose-binding-label">当前翻译方式</span><strong data-purpose-summary="chat"></strong></div>
-                    <a href="#models/purpose/chat">更换 ›</a>
-                  </div>
+                  <div id="purpose-chat" class="feature-model"></div>
                   <p id="chatSetupState" class="setup-state" role="status"></p>
                   <p id="chatLocalState" class="muted small row-note">首次使用需在 YouTube 页打开流译弹窗，点击「准备本地翻译」下载语言包。</p>
-                  <p id="chatCloudState" class="muted small row-note" hidden>云端模型按批翻译新消息（每批最多 8 条），消耗所选接口额度。</p>
+                  <p id="chatCloudState" class="muted small row-note" hidden>聊天消息会发送给所选服务商。</p>
                 </div>
               </div>
             </section>
             <section class="setting-block">
-              <header class="block-head"><h3>YouTube 评论及回复</h3><p>开启后默认随滚动自动翻译当前可见评论与展开的回复，也可单条手动翻译。</p></header>
+              <header class="block-head"><h3>评论与回复</h3></header>
               <div class="card card-split">
                 <div class="card-split-top">
                   <label class="check" for="enableCommentTranslation"><input type="checkbox" id="enableCommentTranslation" /><span>开启评论区翻译</span></label>
-                  <label class="check mt-8" for="autoTranslateComments"><input type="checkbox" id="autoTranslateComments" /><span>滚动时自动翻译当前可见评论<span class="muted small">（推荐，看多少翻多少）</span></span></label>
+                  <label class="check mt-8" for="autoTranslateComments"><input type="checkbox" id="autoTranslateComments" /><span>自动翻译可见评论</span></label>
                 </div>
                 <div class="card-split-sub">
-                  <div class="purpose-binding" data-kind="text">
-                    <div class="purpose-binding-copy"><span class="purpose-binding-label">翻译接口与模型</span><strong data-purpose-summary="comment"></strong></div>
-                    <a href="#models/purpose/comment">更换 ›</a>
-                  </div>
+                  <div id="purpose-comment" class="feature-model"></div>
                   <p id="commentSetupState" class="setup-state" role="status"></p>
                 </div>
               </div>
             </section>
           </section>
 
-          <section class="page" data-page="models">
-            <div class="provider-page-tabs" role="tablist" aria-label="接口设置"><a href="#models" id="purposeTab" role="tab" aria-controls="purposePage">功能分配</a><a href="#models/providers" id="providerTab" role="tab" aria-controls="providerPage">API 提供商</a></div>
-            <div id="purposePage" role="tabpanel" aria-labelledby="purposeTab">
-              <div class="purpose-toolbar">
-                <div class="purpose-tier-guide" aria-label="模型选型建议">
-                  <span class="purpose-tier-pill" data-tier="accuracy">字幕/背景：选强推理模型</span>
-                  <span class="purpose-tier-pill" data-tier="balanced">评论/划词：选均衡模型</span>
-                  <span class="purpose-tier-pill" data-tier="fast">弹幕：推荐本地或极速模型</span>
-                </div>
-                <button id="purposeAddProvider" type="button" class="small">＋ 添加提供商</button>
+          <!-- ==================== 6. 划词与朗读 ==================== -->
+          <section class="page" data-page="speech">
+            <section class="setting-block">
+              <header class="block-head"><h3>划词翻译</h3><p>选中文字后，右键选择「流译：翻译与朗读」。</p></header>
+              <div class="card card-rows">
+                <div id="purpose-selection" class="feature-model"></div>
+                <p id="selectionSetupState" class="setup-state" role="status"></p>
               </div>
-              <div id="purposeAssignments"></div>
-            </div>
-            <div id="providerPage" role="tabpanel" aria-labelledby="providerTab" hidden>
-              <section class="card">
-                <div class="service-heading"><h3>提供商配置</h3><p class="muted small">在此维护接口地址、Key 与可用模型目录；各功能选用请在「功能分配」调整。</p></div>
-                <p id="providerSetupState" class="setup-state" role="status"></p>
-                <div id="providerKindFilters" class="provider-kind-filters" role="group" aria-label="按类型筛选提供商">
-                  <button type="button" data-provider-kind="all" aria-pressed="true">全部</button>
-                  <button type="button" data-provider-kind="text" data-kind="text" aria-pressed="false"><span class="kind-glyph" aria-hidden="true"></span>文字模型</button>
-                  <button type="button" data-provider-kind="live" data-kind="live" aria-pressed="false"><span class="kind-glyph" aria-hidden="true"></span>实时翻译</button>
-                  <button type="button" data-provider-kind="speech" data-kind="speech" aria-pressed="false"><span class="kind-glyph" aria-hidden="true"></span>原文朗读</button>
+            </section>
+            <section class="setting-block">
+              <header class="block-head"><h3>原文朗读</h3></header>
+              <div class="card card-rows">
+                <div class="form-row">
+                  <label class="form-title" for="speechEngine">朗读引擎</label>
+                  <select id="speechEngine" class="control-compact"><option value="microsoft-tts">微软语音</option><option value="gemini-tts">Gemini TTS</option></select>
                 </div>
-                <div class="provider-workspace">
-                  <div class="provider-sidebar">
-                    <div class="provider-create"><button id="addProvider" type="button" aria-haspopup="dialog" aria-controls="providerDialog" aria-expanded="false"><span aria-hidden="true">＋</span> 添加提供商</button></div>
-                    <div class="provider-picker"><label class="label" for="providerPicker">编辑的提供商</label><select id="providerPicker"></select></div>
-                    <div id="providerList" class="provider-list" aria-label="API 提供商配置列表"></div>
+                <div id="speechMicrosoftForm" class="voice-fields">
+                  <div class="form-row"><label for="ttsMsJaVoice">日语音色</label><select id="ttsMsJaVoice"></select></div>
+                  <div class="form-row"><label for="ttsMsEnVoice">英语音色</label><select id="ttsMsEnVoice"></select></div>
+                </div>
+                <div id="speechGeminiForm" class="voice-fields" hidden>
+                  <div class="form-row"><label for="ttsGemModel">朗读模型</label><select id="ttsGemModel"></select></div>
+                  <div class="form-row"><label for="ttsGemVoice">音色</label><select id="ttsGemVoice"></select></div>
+                </div>
+                <p id="speechSetupState" class="setup-state" role="status"></p>
+                <div class="form-row">
+                  <div class="form-copy">
+                    <label class="form-title" for="ttsRate">默认语速</label>
                   </div>
-                  <div id="providers" class="providers"></div>
+                  <select id="ttsRate" class="control-compact"></select>
                 </div>
-              </section>
-            </div>
+                <div class="row card-footer-row"><button id="ttsPreviewJa">试听日语</button><button id="ttsPreviewEn">试听英语</button><button id="ttsStopPreview" disabled>停止</button><span id="ttsPreviewState" role="status" class="muted small"></span></div>
+              </div>
+            </section>
           </section>
 
+          <!-- ==================== 7. 外观 ==================== -->
           <section class="page" data-page="style">
             <section class="card theme-card">
               <div class="form-row">
@@ -388,6 +458,7 @@
             </section>
           </section>
 
+          <!-- ==================== 8. 数据与备份 ==================== -->
           <section class="page" data-page="data">
             <section class="setting-block">
               <header class="block-head"><h3>字幕缓存</h3><p>视频翻译的原文与译文持久保存在本机扩展存储中，不会自动过期。</p></header>
@@ -407,6 +478,7 @@
             </section>
           </section>
 
+          <!-- ==================== 9. 高级与关于 ==================== -->
           <section class="page" data-page="about">
             <details class="card advanced-card">
               <summary>直播诊断日志</summary>
@@ -428,12 +500,13 @@
         </div>
       </main>
     </div>
-    <dialog id="providerDialog" class="provider-dialog" aria-labelledby="providerDialogTitle" aria-describedby="providerDialogDescription">
-      <header class="provider-dialog-heading"><h2 id="providerDialogTitle">添加提供商</h2><button id="closeProviderDialog" type="button" class="provider-dialog-close" aria-label="关闭添加提供商"><span aria-hidden="true">×</span></button></header>
-      <p id="providerDialogDescription" class="provider-dialog-description">添加模型、直播翻译或朗读服务，填写连接配置。</p>
+
+    <dialog id="providerDialog" class="provider-dialog" aria-labelledby="providerDialogTitle">
+      <header class="provider-dialog-heading"><h2 id="providerDialogTitle">添加服务商</h2><button id="closeProviderDialog" type="button" class="provider-dialog-close" aria-label="关闭"><span aria-hidden="true">×</span></button></header>
       <div id="providerCatalog" class="provider-catalog"></div>
     </dialog>
 
+    <script src="standalone-fallback.js"></script>
     <script src="../common/constants.js"></script>
     <script src="../common/settings.js"></script>
     <script src="../common/selection.js"></script>

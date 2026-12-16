@@ -6,12 +6,19 @@ globalThis.LT = globalThis.LT || {};
   function mountSpeech(ctx) {
     const $ = ctx.$;
     let port = null, heartbeat = null, requestId = 0, renderedSignature = '';
-    function stop() {
-      requestId++; // 同时取消尚未完成保存、还没送到后台的试听。
-      try { port?.postMessage({ type: 'stop' }); } catch (_) { /* 已断开 */ }
-      if (!$('ttsStopPreview').disabled) $('ttsPreviewState').textContent = '已停止';
-      $('ttsStopPreview').disabled = true;
+
+    function setPreviewState(text, active) {
+      $('ttsPreviewState').textContent = text;
+      $('ttsStopPreview').disabled = !active;
     }
+
+    function stop() {
+      requestId++;
+      try { port?.postMessage({ type: 'stop' }); } catch (_) { /* 已断开 */ }
+      if (!$('ttsStopPreview').disabled) setPreviewState('已停止', false);
+      else setPreviewState($('ttsPreviewState').textContent, false);
+    }
+
     function render() {
       const snapshot = LT.Settings.normalize(ctx.settings());
       let signature;
@@ -21,20 +28,19 @@ globalThis.LT = globalThis.LT || {};
       renderedSignature = signature;
       $('ttsRate').value = String(snapshot.ttsRate);
     }
+
     async function preview(text) {
-      $('ttsPreviewState').textContent = '准备中…'; $('ttsStopPreview').disabled = false;
+      setPreviewState('准备中…', true);
       const id = ++requestId;
       try {
         const snapshot = LT.Settings.normalize(ctx.settings());
         const config = LT.Selection.resolve(snapshot);
         if (config.provider === 'gemini') {
           const origins = [LT.Settings.hostPattern(config.baseUrl)];
-          // 点击内直接请求，保留 Chrome 的用户手势；已经授权时会直接返回。
           const granted = await chrome.permissions.request({ origins });
           if (id !== requestId) return;
           if (!granted) {
-            $('ttsPreviewState').textContent = '未获得接口域名权限，请在「API 提供商」中授权后重试。';
-            $('ttsStopPreview').disabled = true;
+            setPreviewState('未获得接口域名权限，请在「API 与模型 → 语音合成」中授权后重试。', false);
             return;
           }
         }
@@ -45,25 +51,40 @@ globalThis.LT = globalThis.LT || {};
           heartbeat = setInterval(() => { try { port.postMessage({ type: 'ping' }); } catch (_) { /* 断线回调处理 */ } }, 10000);
           port.onMessage.addListener(message => {
             if (message.type !== 'speech' || message.requestId !== requestId) return;
-            $('ttsPreviewState').textContent = message.error || ({ preparing: '准备中…', playing: '播放中', ended: '试听完成', stopped: '已停止' })[message.phase] || '';
-            $('ttsStopPreview').disabled = !['preparing', 'playing'].includes(message.phase);
+            const textMsg = message.error || ({ preparing: '准备中…', playing: '播放中', ended: '试听完成', stopped: '已停止' })[message.phase] || '';
+            setPreviewState(textMsg, ['preparing', 'playing'].includes(message.phase));
           });
-          port.onDisconnect.addListener(() => { clearInterval(heartbeat); port = null; $('ttsStopPreview').disabled = true; $('ttsPreviewState').textContent = '连接已断开，请重新试听'; });
+          port.onDisconnect.addListener(() => {
+            clearInterval(heartbeat);
+            port = null;
+            setPreviewState('连接已断开，请重新试听', false);
+          });
         }
         port.postMessage({ type: 'speak', text, requestId: id, rate: config.rate });
       } catch (error) {
         if (id !== requestId) return;
-        $('ttsPreviewState').textContent = LT.Selection.safeError(error, ctx.settings());
-        $('ttsStopPreview').disabled = true;
+        setPreviewState(LT.Selection.safeError(error, ctx.settings()), false);
       }
     }
+
     function bind() {
-      for (const [value, label] of [[0.85, '慢一点 · 0.85×'], [1, '正常 · 1×'], [1.15, '快一点 · 1.15×']]) {
-        const choice = document.createElement('option'); choice.value = value; choice.textContent = label; $('ttsRate').append(choice);
+      const choices = [[0.85, '慢一点 · 0.85×'], [1, '正常 · 1×'], [1.15, '快一点 · 1.15×']];
+      const select = $('ttsRate');
+      for (const [value, label] of choices) {
+        const choice = document.createElement('option');
+        choice.value = value;
+        choice.textContent = label;
+        select.append(choice);
       }
-      $('ttsRate').addEventListener('change', () => { stop(); ctx.save({ ttsRate: Number($('ttsRate').value) }); render(); });
-      $('ttsPreviewJa').addEventListener('click', () => preview('今日はいい天気ですね。東京で友達と会います。'));
-      $('ttsPreviewEn').addEventListener('click', () => preview('Hello! This is a short reading test. How are you today?'));
+      select.addEventListener('change', () => {
+        stop();
+        ctx.save({ ttsRate: Number(select.value) });
+        render();
+      });
+      const jaSample = '今日はいい天気ですね。東京で友達と会います。';
+      const enSample = 'Hello! This is a short reading test. How are you today?';
+      $('ttsPreviewJa').addEventListener('click', () => preview(jaSample));
+      $('ttsPreviewEn').addEventListener('click', () => preview(enSample));
       $('ttsStopPreview').addEventListener('click', stop);
       window.addEventListener('pagehide', () => { clearInterval(heartbeat); port?.disconnect(); });
       render();

@@ -116,10 +116,14 @@ test('提供商协议由类型决定，待接入项不能新增，停用配置�
   assert.equal(h.requests.length, 0);
 });
 
-test('兼容列表只保留一个自定义入口，旧第三方配置转自定义而不丢字段', () => {
+test('兼容列表只保留一个自定义入口，OpenRouter 为内置预设，旧第三方配置转自定义而不丢字段', () => {
   const h = harness();
   assert.deepEqual(Array.from(h.LT.PROVIDER_PRESETS.filter(p => p.group === 'compatible'), p => p.code), ['custom']);
-  for (const preset of ['ark', 'openrouter', 'siliconflow', 'custom-openai', 'custom-gemini']) {
+  const orp = h.LT.Settings.newProvider({ preset: 'openrouter', apiKey: 'or-key' });
+  assert.equal(orp.preset, 'openrouter');
+  assert.equal(orp.baseUrl, 'https://openrouter.ai/api/v1');
+  assert.ok(orp.defaultModel.length > 0);
+  for (const preset of ['ark', 'groq', 'moonshot', 'siliconflow', 'custom-openai', 'custom-gemini']) {
     const p = h.LT.Settings.normalizeProvider({ preset, apiType: 'openai', name: '个人接口', baseUrl: 'https://own.example/v1',
       apiKey: 'saved-key', model: 'my-model', headers: { 'X-Api-Key': 'saved-header' } });
     assert.equal(p.preset, 'custom');
@@ -139,7 +143,7 @@ test('旧直播与朗读连接一次迁入统一列表，保留类型、凭据�
     ttsProvider: 'gemini', ttsGeminiApiKey: 'speech-saved', ttsGeminiReuseKey: false,
     ttsGeminiBaseUrl: 'https://speech.example', ttsGeminiModel: 'my-tts', ttsGeminiVoice: 'Puck',
     ttsMicrosoftJaVoice: 'ja-JP-KeitaNeural' });
-  assert.equal(migrated.providerSchema, 3);
+  assert.equal(migrated.providerSchema, 4);
   assert.equal(migrated.providers.length, 5);
   assert.equal(h.LT.Settings.serviceProvider(migrated, 'live').preset, 'qwen-live');
   assert.equal(h.LT.Settings.serviceProvider(migrated, 'live').apiKey, 'qwen-saved');

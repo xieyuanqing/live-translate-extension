@@ -1,17 +1,9 @@
-/** 添加 API 提供商：只展示当前可用的服务预设。 */
+/** 添加文字服务商。 */
 globalThis.LT = globalThis.LT || {};
 
 (() => {
   const LT = globalThis.LT;
   LT.OptionsUI = LT.OptionsUI || {};
-
-  const GROUPS = [
-    { code: 'llm', label: '文字模型', description: '填写自己的 Key，同一接口可供多个功能选择不同模型。' },
-    { code: 'compatible', label: '自定义接口', description: '支持 OpenAI 兼容、Gemini 或 Claude 协议，可填写自己的地址和请求头。' },
-    { code: 'live', label: '实时音频翻译', description: '连接播放器音频翻译服务。' },
-    { code: 'speech', label: '原文朗读', description: '配置朗读服务、连接和音色。' },
-  ];
-  // 标识与提供商列表共用（options-providers.js）。
 
   function node(tag, className, text) {
     const element = document.createElement(tag);
@@ -21,45 +13,61 @@ globalThis.LT = globalThis.LT || {};
   }
 
   function mountProviderPicker({ button, dialog, closeButton, catalog, onChoose }) {
-    for (const group of GROUPS) {
-      const section = node('section', 'provider-catalog-group');
-      section.dataset.group = group.code;
-      const title = node('h3');
-      const glyph = node('span', 'kind-glyph');
-      glyph.setAttribute('aria-hidden', 'true');
-      title.append(glyph, group.label);
-      title.id = `provider-group-${group.code}`;
-      section.setAttribute('aria-labelledby', title.id);
-      section.append(title, node('p', 'provider-catalog-description', group.description));
-      const grid = node('div', 'provider-catalog-grid');
-      for (const preset of LT.PROVIDER_PRESETS.filter(item => item.group === group.code && !item.pending)) {
-        const item = node('button', 'provider-catalog-item');
-        item.type = 'button';
-        item.dataset.preset = preset.code;
-        const mark = node('span', 'provider-catalog-mark', LT.OptionsUI.providerMark(preset));
-        mark.setAttribute('aria-hidden', 'true');
-        const name = node('span', 'provider-catalog-name');
-        const region = /^(.+)(（[^）]+）)$/.exec(preset.label);
-        if (region) name.append(node('span', '', region[1]), node('span', 'provider-catalog-region', region[2]));
-        else name.textContent = preset.label;
-        item.append(mark, name);
-        item.addEventListener('click', () => {
-          dialog.close();
-          onChoose(preset);
-        });
+    const search = node('input', 'provider-search');
+    search.type = 'text';
+    search.placeholder = '搜索服务商或模型';
+    search.setAttribute('aria-label', search.placeholder);
+    search.autocomplete = 'off';
+    const grid = node('div', 'provider-catalog-cards');
+    const empty = node('div', 'provider-catalog-empty', '没有匹配的服务商');
+    empty.setAttribute('role', 'status');
+    empty.hidden = true;
+    catalog.replaceChildren(search, grid, empty);
+    const entries = [];
+    const presets = LT.PROVIDER_PRESETS.filter(item => item.kind === 'text' && !item.pending && !item.fixed);
+    for (const preset of presets) {
+      const item = node('button', 'provider-catalog-card');
+      item.type = 'button';
+      item.dataset.preset = preset.code;
+      item.dataset.kind = 'text';
+
+      item.appendChild(node('span', '', preset.label));
+      const model = node('small', 'muted', preset.defaultModel);
+      if (preset.defaultModel) item.appendChild(model);
+      item.addEventListener('click', () => {
+        dialog.close();
+        onChoose(preset, model.textContent);
+      });
+      if (preset.code === 'custom') {
+        catalog.appendChild(item);
+      } else {
         grid.appendChild(item);
+        entries.push({ item, preset, model });
       }
-      section.appendChild(grid);
-      catalog.appendChild(section);
     }
 
+    function filter() {
+      const query = search.value.trim().toLowerCase();
+      for (const { item, preset, model } of entries) {
+        const byName = `${preset.label} ${preset.code}`.toLowerCase().includes(query);
+        const match = !byName && preset.models.find(id => id.toLowerCase().includes(query));
+        item.hidden = !match && !byName;
+        model.textContent = match || preset.defaultModel;
+      }
+      empty.hidden = entries.some(({ item }) => !item.hidden);
+      grid.scrollTop = 0;
+    }
+    search.addEventListener('input', filter);
+
     button.addEventListener('click', () => {
+      search.value = '';
+      filter();
       dialog.showModal();
+      search.focus();
       button.setAttribute('aria-expanded', 'true');
     });
     closeButton.addEventListener('click', () => dialog.close());
     dialog.addEventListener('close', () => button.setAttribute('aria-expanded', 'false'));
-    // 原生 dialog 管理 Esc 和键盘焦点；只有点在遮罩时才关闭。
     dialog.addEventListener('click', event => {
       if (event.target !== dialog) return;
       const rect = dialog.getBoundingClientRect();

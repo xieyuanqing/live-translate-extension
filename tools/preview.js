@@ -29,20 +29,54 @@ const STUB = `// 离线预览用的 chrome.* 替身，只在 dist/preview 里存
   };
   const store = {
     settings: {
-      apiKeys: '',
+      uiTheme: 'system',
       manualContext: 'ホロライブ 相关名字统一用官方中文译名。',
       providers: [
-        { id: 'p-default', name: '', apiType: 'gemini', baseUrl: '', apiKey: '', model: 'gemini-x-flash', concurrency: 3, requestPath: 'auto' },
-        { id: 'p-local', name: '本地网关', apiType: 'openai', baseUrl: 'http://127.0.0.1:23000/v1', apiKey: 'sk-preview', model: 'local-model', concurrency: 2, requestPath: 'relay' },
+        {
+          id: 'p-deepseek',
+          name: '',
+          kind: 'text',
+          preset: 'deepseek',
+          apiType: 'openai',
+          baseUrl: 'https://api.deepseek.com',
+          apiKey: '',
+          defaultModel: 'deepseek-chat',
+          models: ['deepseek-chat', 'deepseek-reasoner'],
+          concurrency: 3,
+          requestPath: 'auto',
+        },
+        {
+          id: 'p-openrouter',
+          name: '',
+          kind: 'text',
+          preset: 'openrouter',
+          apiType: 'openai',
+          baseUrl: 'https://openrouter.ai/api/v1',
+          apiKey: '',
+          defaultModel: 'deepseek/deepseek-chat-v3-0324',
+          models: ['deepseek/deepseek-chat-v3-0324', 'google/gemini-2.5-flash', 'anthropic/claude-sonnet-4.6'],
+          concurrency: 3,
+          requestPath: 'auto',
+        },
       ],
-      subsProviderId: 'p-default',
+      defaultTextProviderId: 'p-deepseek',
+      defaultTextModel: 'deepseek-chat',
+      subsProviderId: 'p-openrouter',
+      subsModel: 'anthropic/claude-sonnet-4.6',
+      liveContextProviderId: 'p-openrouter',
+      liveContextModel: 'google/gemini-2.5-flash',
+      commentProviderId: 'p-deepseek',
+      commentModel: 'deepseek-chat',
+      selectionProviderId: 'p-deepseek',
+      selectionModel: 'deepseek-chat',
+      textPurposeModes: { subs: 'custom', context: 'custom', comment: 'custom', selection: 'default', chat: 'local' },
       captionDisplayMode: 'bilingual',
-      videoTranscriptMode: 'auto',
+      videoTranscriptMode: 'youtube',
       videoAsrBaseUrl: 'https://asr.example.com',
       videoAsrModel: 'gemini-3.5-transcribe',
       videoAsrModels: ASR_MODELS,
     },
-    'vs:m:preview01': { videoId: 'preview01', title: '【歌回】示例视频标题', trackLabel: '日本語（自动字幕）', targetLang: 'zh', complete: true, unitCount: 1234, model: 'gemini-x-flash', updatedAt: Date.now() },
+    'vs:m:preview01': { videoId: 'preview01', title: '【歌回】示例视频标题', trackLabel: '日本語（自动字幕）', targetLang: 'zh', complete: true, unitCount: 1234, model: 'deepseek-chat', updatedAt: Date.now() },
   };
   const clone = (v) => JSON.parse(JSON.stringify(v));
   const storageListeners = [];
@@ -69,7 +103,14 @@ const STUB = `// 离线预览用的 chrome.* 替身，只在 dist/preview 里存
       },
     },
     permissions: (() => {
-      const granted = new Set(['https://generativelanguage.googleapis.com/*', 'https://asr.example.com/*']);
+      const granted = new Set([
+        'https://api.deepseek.com/*',
+        'https://openrouter.ai/*',
+        'https://generativelanguage.googleapis.com/*',
+        'https://api.openai.com/*',
+        'https://api.anthropic.com/*',
+        'https://asr.example.com/*',
+      ]);
       return { contains: async ({ origins }) => granted.has('<all_urls>') || origins.every(origin => granted.has(origin)),
         request: async ({ origins }) => { origins.forEach(origin => granted.add(origin)); return true; } };
     })(),
@@ -86,13 +127,14 @@ const STUB = `// 离线预览用的 chrome.* 替身，只在 dist/preview 里存
 
 function rewrite(html) {
   return html
-    .replace('<body>', '<body><p style="margin:0;padding:9px 16px;text-align:center;font-size:12px;background:var(--accent-soft);color:var(--accent)">离线预览 · 使用示例配置，不保存到插件，不连接真实接口。</p>')
+    .replace('<body>', html.includes('options.css') ? '<body>' : '<body><p style="margin:0;padding:9px 16px;text-align:center;font-size:12px;background:var(--accent-soft);color:var(--accent)">离线预览 · 使用示例配置，不保存到插件，不连接真实接口。</p>')
+    .replace('<header class="page-heading">', '$&<span class="standalone-preview-bar">离线预览，刷新后重置</span>')
     .replace(/href="ui\.css"/g, 'href="../../src/ui/ui.css"')
     .replace(/href="options\.css"/g, 'href="../../src/ui/options.css"')
     .replace(/href="popup\.css"/g, 'href="../../src/ui/popup.css"')
     .replace(/href="\.\.\/(content|common|subs)\//g, 'href="../../src/$1/')
     .replace(/src="\.\.\/(content|common|subs)\//g, 'src="../../src/$1/')
-    .replace(/src="((?:options|popup|theme)[^"]*\.js)"/g, 'src="../../src/ui/$1"')
+    .replace(/src="((?:options|popup|theme|standalone-fallback)[^"]*\.js)"/g, 'src="../../src/ui/$1"')
     .replace('<script src=', '<script src="chrome-stub.js"></script>\n    <script src=');
 }
 

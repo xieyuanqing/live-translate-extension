@@ -29,7 +29,10 @@ globalThis.LT = globalThis.LT || {};
         if (!/^[a-z0-9-]+\.(cn-beijing|ap-southeast-1)\.maas\.aliyuncs\.com$/i.test(provider.workspaceHost)) missing.push('业务空间域名');
         origins = ['<all_urls>'];
       } else {
-        if (!String(provider.apiKey || '').split(',').some(key => key.trim())) missing.push('Key');
+        const ownKey = String(provider.apiKey || '').split(',').some(key => key.trim());
+        const sharedGeminiKey =
+          LT.Settings.providersFor(settings, 'text').some(p => p.enabled !== false && p.apiType === 'gemini' && p.apiKey);
+        if (!ownKey && !sharedGeminiKey) missing.push('Key');
         try { if (!['wss:', 'ws:'].includes(new URL(provider.baseUrl).protocol)) missing.push('连接地址'); }
         catch (_) { missing.push('连接地址'); }
       }
@@ -43,13 +46,18 @@ globalThis.LT = globalThis.LT || {};
         if (!origins) { missing.push('接口地址'); origins = []; }
       }
     } else {
-      if (!provider.apiKey && !Object.keys(provider.headers).length && !(provider.apiType === 'gemini' && LT.Settings.keyList(settings).length)) missing.push('Key');
+      const liveGeminiKey = LT.Settings.providersFor(settings, 'live')
+        .some(p => p.enabled !== false && p.preset === 'gemini-live' && String(p.apiKey || '').split(',').some(k => k.trim()));
+      const otherTextGeminiKey = LT.Settings.providersFor(settings, 'text')
+        .some(p => p.id !== provider.id && p.enabled !== false && p.apiType === 'gemini' && p.apiKey);
+      if (!provider.apiKey && !Object.keys(provider.headers).length && !(provider.apiType === 'gemini' && (liveGeminiKey || otherTextGeminiKey || LT.Settings.keyList(settings).length))) missing.push('Key');
       if (LT.Settings.headerError(provider.headers)) missing.push('有效请求头');
-      if (selectedModel !== null && !String(selectedModel || '').replace(/^models\//, '')) missing.push('模型');
+      const effectiveModel = selectedModel !== undefined ? selectedModel : provider.defaultModel;
+      if (selectedModel !== null && !String(effectiveModel || '').replace(/^models\//, '')) missing.push('模型');
       origins = httpOrigins(provider.baseUrl || LT.TEXT_DEFAULT_BASE[provider.apiType]);
       if (!origins) { missing.push('接口地址'); origins = []; }
     }
-    return { complete: missing.length === 0, origins, missing, route, label };
+    return { complete: missing.length === 0, origins, missing, route: kind === 'live' ? '#models/live' : kind === 'speech' ? '#models/speech' : '#models/text', label };
   }
   // 签名只保留在设置页内存中；不导出、不记录日志，也不显示凭据。
   function providerSignature(settings, id) {

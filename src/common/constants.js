@@ -91,6 +91,44 @@ globalThis.LT = globalThis.LT || {};
 
   // ---------- 默认设置 ----------
   // 轮换 / 断句参数沿用已验证的默认值，变更时补真实运行验证。
+  // 同协议的文字服务商只需在此登记。首个模型用于新建配置，不覆盖用户已有选择。
+  const textPresets = [
+    {
+      code: 'deepseek', label: 'DeepSeek', apiType: 'openai',
+      baseUrl: 'https://api.deepseek.com',
+      models: ['deepseek-chat', 'deepseek-reasoner'],
+    },
+    {
+      code: 'openrouter', label: 'OpenRouter', apiType: 'openai',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      models: ['deepseek/deepseek-chat-v3-0324', 'google/gemini-2.5-flash', 'anthropic/claude-sonnet-4.6', 'openai/gpt-4.1-mini'],
+    },
+    {
+      code: 'gemini', label: 'Gemini', apiType: 'gemini',
+      baseUrl: 'https://generativelanguage.googleapis.com',
+      models: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite'],
+    },
+    {
+      code: 'openai', label: 'OpenAI', apiType: 'openai',
+      baseUrl: 'https://api.openai.com/v1', models: ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4.1-nano'],
+    },
+    {
+      code: 'anthropic', label: 'Claude', apiType: 'anthropic',
+      baseUrl: 'https://api.anthropic.com', models: ['claude-sonnet-4-6', 'claude-haiku-4-5'],
+    },
+    {
+      code: 'bailian', label: '阿里百炼（千问）', apiType: 'openai',
+      baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', models: ['qwen-plus', 'qwen-max', 'qwen-turbo'],
+      regions: [
+        { label: '中国内地（北京）', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1' },
+        { label: '国际节点（新加坡）', baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1' },
+      ],
+      regionHint: '北京与新加坡的密钥不互通，请选择申请密钥时的地域。',
+    },
+    { code: 'custom', label: '自定义 OpenAI 兼容', group: 'compatible', apiType: 'openai', baseUrl: '', models: [] },
+  ].map(p => ({ kind: 'text', group: 'llm', ...p, defaultModel: p.models[0] || '' }));
+  const defaultText = textPresets.find(p => p.code === 'deepseek');
+
   LT.DEFAULTS = {
     uiTheme: 'system', // 设置页和弹窗共用，跟随系统或手动选择深浅色
     apiKeys: '', // 英文逗号分隔多个，会话开始时随机选一个
@@ -157,19 +195,39 @@ globalThis.LT = globalThis.LT || {};
     captionSourceScale: 0.78, // 原文字号相对译文的比例
     pauseOnAd: true,
 
-    // ---- 文字接口仅保存连接和模型目录；每项功能单独保存所用模型 ----
-    // 每套：{ id, name, apiType: gemini | openai | anthropic, baseUrl（空用官方地址）, apiKey（Gemini 空则复用 Live Key）,
-    //        models（可用模型 ID 目录）, concurrency（并发请求数）, requestPath: auto | direct | relay }
+    // ---- 文字接口保存连接与当前默认模型；默认一套主力通吃全局，进阶可按功能单独覆盖 ----
     providers: [
-      { id: 'p-default', name: '', kind: 'text', preset: 'custom', apiType: 'openai', baseUrl: '', apiKey: '', models: [], concurrency: 3, requestPath: 'auto' },
+      {
+        id: 'p-deepseek',
+        name: '',
+        kind: 'text',
+        preset: 'deepseek',
+        apiType: defaultText.apiType,
+        baseUrl: defaultText.baseUrl,
+        apiKey: '',
+        defaultModel: defaultText.defaultModel,
+        models: [...defaultText.models],
+        concurrency: 3,
+        requestPath: 'auto',
+      },
     ],
-    subsProviderId: 'p-default',
-    subsModel: '',
+    defaultTextProviderId: 'p-deepseek',
+    defaultTextModel: defaultText.defaultModel,
+    // 各文字功能取值：default（跟随主力文字模型）| custom（单独指定）| local（仅弹幕：Chrome 本地免费翻译）
+    textPurposeModes: {
+      subs: 'default',
+      context: 'default',
+      comment: 'default',
+      selection: 'default',
+      chat: 'local',
+    },
+    subsProviderId: 'p-deepseek',
+    subsModel: defaultText.defaultModel,
     autoShowCached: true, // 打开已翻译过的视频时自动显示缓存字幕
     subsExtraInstruction: '', // 只对整片字幕有意义的附加指令（错听规律、术语表），进系统提示词和缓存指纹
 
-    // ---- 视频翻译：步骤 1 原文获取与自建 VPS 云端音频转写（方案一） ----
-    videoTranscriptMode: 'auto', // auto（人工字幕优先，无则 VPS）| vps（始终 VPS）| youtube（仅 YouTube 字幕轨）
+    // ---- 视频翻译：步骤 1 原文获取与自建 VPS 云端音频转写（默认免服务端直读 YouTube 字幕轨） ----
+    videoTranscriptMode: 'youtube', // youtube（仅 YouTube 字幕轨，免服务端默认）| auto（人工字幕优先，无则 VPS）| vps（始终 VPS）
     videoAsrBaseUrl: '', // 自建 VPS 转写服务地址，如 https://asr.example.com
     videoAsrToken: '', // Bearer 访问令牌；明文存在本机，默认备份自动剔除
     videoAsrModel: '', // 选用的后端转写模型 ID（留空则使用 VPS 默认模型）
@@ -180,22 +238,22 @@ globalThis.LT = globalThis.LT || {};
   // ---------- 视频翻译原文获取策略 ----------
   LT.VIDEO_TRANSCRIPT_MODES = [
     {
+      code: 'youtube',
+      label: 'YouTube 自带字幕',
+      badge: '免服务端·默认',
+      description: '直接读取 YouTube 人工或自动字幕轨并重新语义断句，无需自建服务器，即开即用。',
+    },
+    {
       code: 'auto',
-      label: '智能优先',
-      badge: '推荐',
-      description: '优先使用人工字幕轨；仅自动字幕或无字幕时，交由 VPS 云端转写音频。',
+      label: '智能优先（VPS 补位）',
+      badge: '进阶',
+      description: '优先读取人工字幕；仅自动字幕或无字幕时，交由你的自建 VPS 云端转写音频。',
     },
     {
       code: 'vps',
-      label: '强制云端转写',
+      label: '强制 VPS 云端转写',
       badge: '高精',
-      description: '跳过 YouTube 自带字幕，始终把视频链接发给 VPS 下载音频并转写。',
-    },
-    {
-      code: 'youtube',
-      label: '仅 YouTube 字幕',
-      badge: '传统',
-      description: '只读取 YouTube 自带字幕轨（含自动字幕），不连接 VPS 服务。',
+      description: '跳过 YouTube 自带字幕，始终把视频链接发给自建 VPS 下载音频并高精度转写。',
     },
   ];
 
@@ -221,29 +279,23 @@ globalThis.LT = globalThis.LT || {};
     { code: 'system', label: '系统默认', family: "system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" },
   ];
 
-  // ---------- 整片字幕：文字模型与分块参数 ----------
+  // ---------- 文字服务商预设与专用固定引擎 ----------
   LT.TEXT_API_TYPES = [
-    { code: 'openai', label: 'OpenAI 兼容 chat/completions' },
-    { code: 'gemini', label: 'Gemini generateContent' },
-    { code: 'anthropic', label: 'Claude（Anthropic Messages）' },
+    { code: 'openai', label: 'OpenAI 兼容（/chat/completions）' },
+    { code: 'gemini', label: 'Gemini 原生（generateContent）' },
+    { code: 'anthropic', label: 'Claude 原生（/v1/messages）' },
   ];
-  // 提供商身份与请求协议分开；各功能引用配置 id，待接入项只出现在添加列表。
   LT.PROVIDER_PRESETS = [
-    { code: 'openai', label: 'OpenAI', kind: 'text', apiType: 'openai', baseUrl: 'https://api.openai.com/v1', group: 'llm' },
-    { code: 'deepseek', label: 'DeepSeek', kind: 'text', apiType: 'openai', baseUrl: 'https://api.deepseek.com', group: 'llm' },
-    { code: 'anthropic', label: 'Claude', kind: 'text', apiType: 'anthropic', baseUrl: 'https://api.anthropic.com', group: 'llm' },
-    { code: 'gemini', label: 'Gemini', kind: 'text', apiType: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com', group: 'llm' },
-    { code: 'bailian', label: '阿里百炼（北京）', kind: 'text', apiType: 'openai', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', group: 'llm' },
-    { code: 'bailian-intl', label: '阿里百炼（新加坡）', kind: 'text', apiType: 'openai', baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', group: 'llm' },
-    { code: 'groq', label: 'Groq', kind: 'text', apiType: 'openai', baseUrl: 'https://api.groq.com/openai/v1', group: 'llm' },
-    { code: 'moonshot', label: '月之暗面', kind: 'text', apiType: 'openai', baseUrl: 'https://api.moonshot.cn/v1', group: 'llm' },
-    { code: 'custom', label: '自定义 API', kind: 'text', apiType: 'openai', baseUrl: '', group: 'compatible' },
-    { code: 'gemini-live', label: 'Gemini 直播翻译', kind: 'live', baseUrl: LT.DEFAULT_BASE_URL, model: LT.MODEL, group: 'live' },
-    { code: 'qwen-live', label: '千问直播翻译', kind: 'live', model: LT.QWEN_MODEL, group: 'live' },
-    { code: 'microsoft-tts', label: '微软朗读', kind: 'speech', group: 'speech' },
-    { code: 'gemini-tts', label: 'Gemini 朗读', kind: 'speech', baseUrl: 'https://generativelanguage.googleapis.com', model: LT.DEFAULTS.ttsGeminiModel, group: 'speech' },
-    { code: 'deeplx', label: 'DeepLX', group: 'translation', pending: true },
-    { code: 'deepl', label: 'DeepL', group: 'translation', pending: true },
+    ...textPresets,
+    { code: 'gemini-live', label: 'Gemini 4 实时同传', kind: 'live', fixed: true, baseUrl: LT.DEFAULT_BASE_URL, model: LT.MODEL, group: 'live' },
+    { code: 'qwen-live', label: '千问 3.8 实时同传', kind: 'live', fixed: true, model: LT.QWEN_MODEL, group: 'live' },
+    { code: 'microsoft-tts', label: '微软 Neural 语音', kind: 'speech', fixed: true, group: 'speech' },
+    { code: 'gemini-tts', label: 'Gemini 语音合成', kind: 'speech', fixed: true, baseUrl: 'https://generativelanguage.googleapis.com', model: LT.DEFAULTS.ttsGeminiModel, group: 'speech' },
+  ];
+  LT.GEMINI_TTS_MODELS = [
+    { code: 'gemini-3.1-flash-tts-preview', label: 'gemini-3.1-flash-tts-preview（默认推荐 · 快速自然）' },
+    { code: 'gemini-2.5-flash-preview-tts', label: 'gemini-2.5-flash-preview-tts（稳定版 Flash TTS）' },
+    { code: 'gemini-2.5-pro-preview-tts', label: 'gemini-2.5-pro-preview-tts（高表现力 Pro TTS）' },
   ];
   LT.TEXT_DEFAULT_BASE = {
     gemini: 'https://generativelanguage.googleapis.com',
